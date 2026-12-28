@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str = ""
     GEMINI_LIVE_MODEL: str = "models/gemini-2.5-flash-native-audio-preview-12-2025"
     GEMINI_VOICE_NAME: str = "Charon"
-    GEMINI_CHAT_MODEL: str = "gemini-2.5-flash"
+    GEMINI_CHAT_MODEL: str = "gemini-3.5-flash-lite"
 
     OPENAI_API_KEY: str = ""
     OPENAI_REALTIME_MODEL: str = "gpt-4o-realtime-preview"
