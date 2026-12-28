@@ -4,6 +4,7 @@ from uuid import UUID
 import asyncpg
 
 from app.db import get_pool, publish_dashboard_event
+from app.services.automations import log_ai_action
 from app.services.guardrails import (
     compute_score_label,
     evaluate_budget_match,
@@ -194,6 +195,11 @@ async def apply_qualification(
             new_label,
         )
     updated = dict(row)
+    await log_ai_action(
+        "QUALIFICATION_SAVED",
+        f"Extracted ₹{budget_lakhs or '?'}L / {preferred_bhk or '?'} BHK → Stage: {new_stage} ({new_label})",
+        str(lead_id),
+    )
     await publish_dashboard_event(
         "lead_qualified",
         {"lead_id": str(lead_id), "stage": new_stage, "score_label": new_label},

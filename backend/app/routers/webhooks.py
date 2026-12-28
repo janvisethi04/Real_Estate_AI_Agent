@@ -398,3 +398,153 @@ async def twilio_media_stream(websocket: WebSocket, lead_id: UUID):
         pass
     except Exception:
         await websocket.close()
+
+
+@router.websocket("/ws/browser/voice/{lead_id}")
+async def browser_voice_stream(websocket: WebSocket, lead_id: UUID):
+    """
+    In-Browser Speech-to-Speech Voice Agent:
+    Browser AudioContext (16kHz PCM) <-> Gemini Live API (Male Voice 'Charon', 24kHz PCM).
+    """
+    await websocket.accept()
+    if not settings.GEMINI_API_KEY:
+        await websocket.send_text(json.dumps({"type": "error", "message": "GEMINI_API_KEY not configured"}))
+        await websocket.close()
+        return
+
+    gemini_ws_url = (
+        "wss://generativelanguage.googleapis.com/ws/"
+        f"google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key={settings.GEMINI_API_KEY}"
+    )
+
+    try:
+        async with websockets.connect(gemini_ws_url) as gemini_ws:
+            setup_msg = {
+                "setup": {
+                    "model": settings.GEMINI_LIVE_MODEL,
+                    "generationConfig": {
+                        "responseModalities": ["AUDIO"],
+                        "speechConfig": {
+                            "voiceConfig": {
+                                "prebuiltVoiceConfig": {
+                                    "voiceName": settings.GEMINI_VOICE_NAME
+                                }
+                            }
+                        },
+                    },
+                    "systemInstruction": {
+                        "parts": [
+                            {
+                                "text": (
+                                    "You are Converse AI, a friendly, confident male Indian real estate advisor speaking natural Hinglish/English. "
+                                    "Greet the buyer warmly, ask their budget (in Lakhs), BHK preference, preferred locality, and timeline in short natural turns. "
+                                    "Once you know their budget and BHK, call save_qualification immediately."
+                                )
+                            }
+                        ]
+                    },
+                    "tools": [
+                        {
+                            "functionDeclarations": [
+                                {
+                                    "name": "save_qualification",
+                                    "description": "Save buyer qualification details to CRM",
+                                    "parameters": {
+                                        "type": "OBJECT",
+                                        "properties": {
+                                            "budget_lakhs": {"type": "NUMBER"},
+                                            "preferred_bhk": {"type": "INTEGER"},
+                                            "preferred_locality": {"type": "STRING"},
+                                            "timeline": {"type": "STRING"},
+                                            "purpose": {"type": "STRING"},
+                                            "summary": {"type": "STRING"},
+                                        },
+                                    },
+                                }
+                            ]
+                        }
+                    ],
+                }
+            }
+            await gemini_ws.send(json.dumps(setup_msg))
+            await websocket.send_text(json.dumps({"type": "ready", "voice": settings.GEMINI_VOICE_NAME}))
+
+            async def browser_to_gemini():
+                while True:
+                    raw = await websocket.receive_text()
+                    msg = json.loads(raw)
+                    if msg.get("type") == "audio" and msg.get("data"):
+                        await gemini_ws.send(
+                            json.dumps(
+                                {
+                                    "realtimeInput": {
+                                        "mediaChunks": [
+                                            {
+                                                "mimeType": "audio/pcm;rate=16000",
+                                                "data": msg["data"],
+                                            }
+                                        ]
+                                    }
+                                }
+                            )
+                        )
+
+            async def gemini_to_browser():
+                async for raw in gemini_ws:
+                    evt = json.loads(raw)
+                    model_turn = evt.get("serverContent", {}).get("modelTurn", {})
+                    for part in model_turn.get("parts", []):
+                        inline = part.get("inlineData")
+                        if inline and inline.get("data"):
+                            await websocket.send_text(
+                                json.dumps({"type": "audio", "data": inline["data"]})
+                            )
+
+                    tool_call = evt.get("toolCall", {})
+                    for fc in tool_call.get("functionCalls", []):
+                        if fc.get("name") == "save_qualification":
+                            args = fc.get("args", {})
+                            updated = await apply_qualification(
+                                lead_id=lead_id,
+                                budget_lakhs=args.get("budget_lakhs"),
+                                preferred_bhk=args.get("preferred_bhk"),
+                                preferred_locality=args.get("preferred_locality"),
+                                timeline=args.get("timeline"),
+                                purpose=args.get("purpose"),
+                                summary=args.get("summary"),
+                                partial=False,
+                            )
+                            await websocket.send_text(
+                                json.dumps(
+                                    {
+                                        "type": "qualified",
+                                        "stage": updated["stage"],
+                                        "budget_lakhs": float(updated["budget_lakhs"]) if updated["budget_lakhs"] else None,
+                                        "preferred_bhk": updated["preferred_bhk"],
+                                    }
+                                )
+                            )
+                            await gemini_ws.send(
+                                json.dumps(
+                                    {
+                                        "toolResponse": {
+                                            "functionResponses": [
+                                                {
+                                                    "id": fc.get("id"),
+                                                    "name": "save_qualification",
+                                                    "response": {"ok": True, "stage": updated["stage"]},
+                                                }
+                                            ]
+                                        }
+                                    }
+                                )
+                            )
+
+            await asyncio.gather(browser_to_gemini(), gemini_to_browser())
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        try:
+            await websocket.close()
+        except Exception:
+            pass

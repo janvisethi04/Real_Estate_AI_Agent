@@ -4,6 +4,7 @@ from arq.connections import RedisSettings
 
 from app.config import settings
 from app.db import close_db, get_pool, init_db
+from app.services.automations import get_automations, log_ai_action
 from app.services.guardrails import IST
 from app.services.leads import log_message
 from app.services.twilio_client import send_whatsapp_message, trigger_outbound_voice_call
@@ -37,10 +38,11 @@ async def process_visit_reminders(ctx):
     - No-show recovery (1h after slot_start)
     """
     pool = get_pool()
+    autos = await get_automations()
     now = datetime.now(IST)
     async with pool.acquire() as conn:
         # 1. 24h reminders
-        rows_24h = await conn.fetch(
+        rows_24h = [] if not autos.get("visit_reminders_24h_2h", True) else await conn.fetch(
             """
             SELECT sv.*, l.phone, l.name, l.dnd
             FROM site_visits sv
@@ -129,7 +131,7 @@ async def process_visit_reminders(ctx):
             await conn.execute("UPDATE leads SET stage = 'NUDGE_SENT', updated_at = NOW() WHERE id = $1", u["id"])
 
         # 5. No-show recovery (1h after slot_start)
-        no_shows = await conn.fetch(
+        no_shows = [] if not autos.get("no_show_recovery", True) else await conn.fetch(
             """
             SELECT sv.*, l.phone, l.name, l.buyer_token, l.dnd
             FROM site_visits sv

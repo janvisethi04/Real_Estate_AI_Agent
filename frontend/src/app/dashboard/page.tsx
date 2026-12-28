@@ -19,7 +19,9 @@ import {
   Send,
   UserCheck,
   XCircle,
+  Zap,
 } from "lucide-react";
+import VoiceAgentWidget from "@/components/VoiceAgentWidget";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://api-realestateaiagent.theconverseai.com";
 
@@ -29,7 +31,9 @@ export default function BrokerDashboardPage() {
   const [password, setPassword] = useState("converse2026");
   const [loginErr, setLoginErr] = useState("");
 
-  const [tab, setTab] = useState<"inbox" | "visits" | "inventory">("inbox");
+  const [tab, setTab] = useState<"inbox" | "automations" | "visits" | "inventory">("inbox");
+  const [automations, setAutomations] = useState<Record<string, boolean>>({});
+  const [aiActions, setAiActions] = useState<any[]>([]);
   const [overview, setOverview] = useState<any>(null);
   const [leads, setLeads] = useState<any[]>([]);
   const [leadSearch, setLeadSearch] = useState("");
@@ -98,19 +102,27 @@ export default function BrokerDashboardPage() {
 
   async function refresh() {
     if (!token) return;
-    const [ovRes, lsRes, invRes] = await Promise.all([
+    const [ovRes, lsRes, invRes, autoRes] = await Promise.all([
       fetch(`${API_URL}/api/dashboard/overview`, { headers: authHeaders() }),
       fetch(`${API_URL}/api/dashboard/leads`, { headers: authHeaders() }),
       fetch(`${API_URL}/api/dashboard/projects`, { headers: authHeaders() }),
+      fetch(`${API_URL}/api/dashboard/automations`, { headers: authHeaders() }),
     ]);
     if (ovRes.status === 401) {
       logout();
       return;
     }
-    const [ov, ls, inv] = await Promise.all([ovRes.json(), lsRes.json(), invRes.json()]);
+    const [ov, ls, inv, auto] = await Promise.all([
+      ovRes.json(),
+      lsRes.json(),
+      invRes.json(),
+      autoRes.json(),
+    ]);
     setOverview(ov);
     setLeads(ls.leads || []);
     setInventory(inv);
+    setAutomations(auto.automations || {});
+    setAiActions(auto.actions || []);
     if (!unitProjectId && inv.projects?.length) {
       setUnitProjectId(inv.projects[0].id);
     }
@@ -218,6 +230,26 @@ export default function BrokerDashboardPage() {
       body: JSON.stringify({ status }),
     });
     showToast(`Visit marked as ${status.replace("_", " ")}`);
+    refresh();
+  }
+
+  async function toggleAutomation(key: string) {
+    const next = !automations[key];
+    setAutomations((prev) => ({ ...prev, [key]: next }));
+    await fetch(`${API_URL}/api/dashboard/automations`, {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({ [key]: next }),
+    });
+    showToast(`${key.replaceAll("_", " ")} ${next ? "enabled" : "paused"}`);
+  }
+
+  async function runAutomationsNow() {
+    await fetch(`${API_URL}/api/dashboard/automations/run-now`, {
+      method: "POST",
+      headers: authHeaders(),
+    });
+    showToast("Automation sweep executed!");
     refresh();
   }
 
@@ -329,6 +361,7 @@ export default function BrokerDashboardPage() {
           <nav className="mt-8 space-y-1.5 text-sm">
             {[
               { id: "inbox", label: "Live Inbox & Funnel", icon: MessageSquare },
+              { id: "automations", label: "AI Brain & Automations", icon: Zap },
               { id: "visits", label: "Visits & Callbacks", icon: CalendarCheck },
               { id: "inventory", label: "Inventory (Projects)", icon: Building2 },
             ].map((item) => {
@@ -370,7 +403,7 @@ export default function BrokerDashboardPage() {
         <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
           <span className="font-bold text-slate-900">Converse AI</span>
           <div className="flex gap-1.5">
-            {(["inbox", "visits", "inventory"] as const).map((t) => (
+            {(["inbox", "automations", "visits", "inventory"] as const).map((t) => (
               <button
                 key={t}
                 onClick={() => setTab(t)}
@@ -518,11 +551,20 @@ export default function BrokerDashboardPage() {
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
+                        <VoiceAgentWidget
+                          leadId={detail.lead.id}
+                          compact
+                          onQualified={() => {
+                            showToast("Voice AI saved qualification!");
+                            loadDetail(detail.lead.id);
+                            refresh();
+                          }}
+                        />
                         <button
                           onClick={triggerVoiceCall}
                           className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700"
                         >
-                          <PhoneCall className="h-3.5 w-3.5" /> Test AI Voice Call
+                          <PhoneCall className="h-3.5 w-3.5" /> Twilio Call
                         </button>
                         {detail.lead.ai_paused ? (
                           <button
@@ -591,6 +633,77 @@ export default function BrokerDashboardPage() {
                 ) : (
                   <div className="p-12 text-center text-slate-400">Select a lead to view timeline &amp; chat</div>
                 )}
+              </div>
+            </div>
+          )}
+
+          {tab === "automations" && (
+            <div className="grid gap-6 lg:grid-cols-12">
+              <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200 lg:col-span-5">
+                <div className="flex items-center justify-between">
+                  <h2 className="flex items-center gap-2 font-bold text-slate-900">
+                    <Zap className="h-4 w-4 text-indigo-600" /> Autonomous Skills
+                  </h2>
+                  <button
+                    onClick={runAutomationsNow}
+                    className="rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                  >
+                    Run Sweep Now
+                  </button>
+                </div>
+                <div className="mt-4 space-y-3">
+                  {[
+                    { key: "auto_call_new_leads", label: "Auto Voice Call on New Instagram Leads" },
+                    { key: "auto_qualify_whatsapp", label: "Autonomous WhatsApp Qualification (Gemini)" },
+                    { key: "auto_send_buyer_page", label: "Auto-Send Personalized Buyer Page Link" },
+                    { key: "visit_reminders_24h_2h", label: "24h & 2h Site Visit WhatsApp Reminders" },
+                    { key: "voice_fallback_on_no_reply", label: "AI Voice Fallback Call on No-Reply" },
+                    { key: "no_show_recovery", label: "1-Hour Post-Visit No-Show Recovery" },
+                    { key: "soft_nurture_drip", label: "Soft Nurture Drip (Not Ready Now)" },
+                  ].map((item) => (
+                    <div
+                      key={item.key}
+                      className="flex items-center justify-between rounded-xl border border-slate-200 px-4 py-3"
+                    >
+                      <span className="text-xs font-semibold text-slate-800">{item.label}</span>
+                      <button
+                        onClick={() => toggleAutomation(item.key)}
+                        className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                          automations[item.key]
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-slate-100 text-slate-500"
+                        }`}
+                      >
+                        {automations[item.key] ? "ACTIVE" : "PAUSED"}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-slate-950 p-6 text-white shadow-sm lg:col-span-7">
+                <div className="flex items-center justify-between">
+                  <h2 className="flex items-center gap-2 font-bold">
+                    <Bot className="h-4 w-4 text-emerald-400" /> AI Agent Live Brain Stream
+                  </h2>
+                  <span className="text-xs text-slate-400">Last {aiActions.length} autonomous actions</span>
+                </div>
+                <div className="mt-4 max-h-[420px] space-y-2.5 overflow-y-auto pr-1 font-mono text-xs">
+                  {aiActions.length === 0 && (
+                    <div className="rounded-xl bg-white/5 p-4 text-slate-400">
+                      No autonomous actions logged yet. Click &quot;Run Sweep Now&quot; or talk to Voice AI!
+                    </div>
+                  )}
+                  {aiActions.map((a, idx) => (
+                    <div key={idx} className="rounded-xl bg-white/5 p-3 ring-1 ring-white/10">
+                      <div className="flex items-center justify-between text-[11px] text-indigo-300">
+                        <span className="font-bold">{a.action}</span>
+                        <span className="text-slate-400">{new Date(a.timestamp).toLocaleTimeString()}</span>
+                      </div>
+                      <div className="mt-1 text-slate-200">{a.detail}</div>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           )}

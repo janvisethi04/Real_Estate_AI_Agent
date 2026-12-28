@@ -18,6 +18,7 @@ import {
   Video,
   X,
 } from "lucide-react";
+import VoiceAgentWidget from "@/components/VoiceAgentWidget";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://api-realestateaiagent.theconverseai.com";
 
@@ -290,9 +291,17 @@ export default function BuyerPage() {
                 Compare Apartments, Luxury Villas, Penthouses &amp; Commercial spaces — calculate EMI and book an instant visit.
               </p>
             </div>
-            <div className="rounded-2xl bg-white/10 px-4 py-3 text-right ring-1 ring-white/15">
-              <div className="text-[11px] uppercase tracking-wider text-indigo-200">Lead Intent</div>
-              <div className="text-lg font-bold">{data.lead?.score_label} Buyer</div>
+            <div className="flex flex-col items-end gap-3">
+              <div className="rounded-2xl bg-white/10 px-4 py-3 text-right ring-1 ring-white/15">
+                <div className="text-[11px] uppercase tracking-wider text-indigo-200">Lead Intent</div>
+                <div className="text-lg font-bold">{data.lead?.score_label} Buyer</div>
+              </div>
+              {data.lead?.id && (
+                <VoiceAgentWidget
+                  leadId={data.lead.id}
+                  onQualified={() => showToast("AI saved your preferences!")}
+                />
+              )}
             </div>
           </div>
         </section>

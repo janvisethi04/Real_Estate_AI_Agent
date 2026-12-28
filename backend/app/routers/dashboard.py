@@ -10,7 +10,9 @@ from pydantic import BaseModel
 from app.config import settings
 from app.db import get_pool, get_redis, publish_dashboard_event
 from app.services.auth import create_dashboard_token, verify_dashboard_token
+from app.services.automations import get_ai_actions, get_automations, log_ai_action, update_automations
 from app.services.guardrails import IST, is_within_working_hours
+from app.worker import process_visit_reminders
 from app.services.leads import apply_qualification, log_message, upsert_lead
 from app.services.twilio_client import send_whatsapp_message, trigger_outbound_voice_call
 
@@ -433,6 +435,27 @@ async def update_visit_status(
             )
     await publish_dashboard_event("visit_updated", {"visit_id": str(visit_id), "status": body.status})
     return {"ok": True, "visit": dict(visit)}
+
+
+@router.get("/dashboard/automations")
+async def read_automations(_user: str = Depends(verify_dashboard_token)):
+    return {
+        "automations": await get_automations(),
+        "actions": await get_ai_actions(25),
+    }
+
+
+@router.post("/dashboard/automations")
+async def save_automations(body: dict, _user: str = Depends(verify_dashboard_token)):
+    updated = await update_automations(body)
+    return {"ok": True, "automations": updated}
+
+
+@router.post("/dashboard/automations/run-now")
+async def run_automations_now(_user: str = Depends(verify_dashboard_token)):
+    await process_visit_reminders({})
+    await log_ai_action("AUTOMATION_SWEEP", "Executed reminder, no-show & link-nudge sweep")
+    return {"ok": True}
 
 
 @router.get("/dashboard/events")
