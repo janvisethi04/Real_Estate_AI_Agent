@@ -61,6 +61,15 @@ async def meta_webhook_ingest(request: Request):
     return {"ok": True, "ingested": ingested}
 
 
+def _twiml_message(text: str) -> Response:
+    xml = f'<?xml version="1.0" encoding="UTF-8"?>\n<Response><Message>{xml_escape(text)}</Message></Response>'
+    return Response(content=xml, media_type="text/xml")
+
+
+def _twiml_empty() -> Response:
+    return Response(content='<?xml version="1.0" encoding="UTF-8"?>\n<Response></Response>', media_type="text/xml")
+
+
 @router.post("/webhooks/twilio/whatsapp", dependencies=[Depends(verify_twilio_signature)])
 async def twilio_whatsapp_inbound(
     From: str = Form(...),
@@ -82,20 +91,17 @@ async def twilio_whatsapp_inbound(
         await mark_dnd(lead["id"], reason="whatsapp_opt_out")
         reply = "Understood. Aapko ab koi call ya message nahi aayega. Dhanyavaad!"
         await log_message(lead["id"], "whatsapp", "outbound", "system", reply)
-        return Response(
-            content=f"<Response><Message>{xml_escape(reply)}</Message></Response>",
-            media_type="application/xml",
-        )
+        return _twiml_message(reply)
 
     if lead["dnd"]:
-        return Response(content="<Response></Response>", media_type="application/xml")
+        return _twiml_empty()
 
     if lead["ai_paused"]:
         await publish_dashboard_event(
             "broker_inbox_ping",
             {"lead_id": str(lead["id"]), "body": Body},
         )
-        return Response(content="<Response></Response>", media_type="application/xml")
+        return _twiml_empty()
 
     lower = Body.strip().lower()
     if lower in ("confirm", "confirmed", "haan", "yes"):
@@ -118,10 +124,7 @@ async def twilio_whatsapp_inbound(
         body=reply_text,
         external_sid="twiml-reply",
     )
-    return Response(
-        content=f"<Response><Message>{xml_escape(reply_text)}</Message></Response>",
-        media_type="application/xml",
-    )
+    return _twiml_message(reply_text)
 
 
 @router.post("/webhooks/twilio/voice", dependencies=[Depends(verify_twilio_signature)])
