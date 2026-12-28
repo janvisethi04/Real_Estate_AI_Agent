@@ -1,6 +1,54 @@
+import json
+from typing import Optional
 import httpx
 from openai import AsyncOpenAI
 from app.config import settings
+
+
+async def extract_qualification_from_text(user_message: str) -> Optional[dict]:
+    """
+    Use Gemini 2.5 Flash to extract structured real estate qualification fields
+    from a WhatsApp message (budget_lakhs, preferred_bhk, preferred_locality, timeline, purpose).
+    """
+    if not settings.GEMINI_API_KEY:
+        return None
+
+    prompt = (
+        "Extract real estate buyer qualification fields from this message if present. "
+        "Return ONLY valid JSON with keys: budget_lakhs (number or null), preferred_bhk (integer or null), "
+        "preferred_locality (string or null), timeline (string or null), purpose ('self_use'|'investment'|null). "
+        "If a field is not mentioned, set it to null. Convert crore to lakhs (e.g., 1.2 Cr = 120).\n"
+        f"Message: {user_message}"
+    )
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{settings.GEMINI_CHAT_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
+    )
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "temperature": 0.1,
+            "maxOutputTokens": 250,
+            "responseMimeType": "application/json",
+            "thinkingConfig": {"thinkingBudget": 0},
+        },
+    }
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.post(url, json=payload)
+            if resp.status_code == 200:
+                text = (
+                    resp.json()
+                    .get("candidates", [{}])[0]
+                    .get("content", {})
+                    .get("parts", [{}])[0]
+                    .get("text", "")
+                )
+                if text:
+                    return json.loads(text)
+    except Exception:
+        pass
+    return None
 
 
 async def generate_whatsapp_reply(
@@ -14,8 +62,11 @@ async def generate_whatsapp_reply(
     """
     buyer_link = f"{settings.BUYER_PORTAL_BASE_URL.rstrip('/')}/p/{lead['buyer_token']}"
     system_prompt = (
-        "You are Converse AI, a helpful male Indian real estate advisor speaking natural Hinglish/English. "
+        "You are Converse AI, a helpful male Indian real estate AI agent speaking natural Hinglish/English. "
         "Keep replies concise (2-4 lines). Use only the provided project facts. "
+        "If the buyer hasn't shared their budget or BHK yet, politely ask for it. "
+        "If they shared their requirement, confirm the match and share the Personalized Buyer Page link.\n"
+        f"Lead Current Stage: {lead.get('stage')} | Budget: {lead.get('budget_lakhs')}L | BHK: {lead.get('preferred_bhk')}\n"
         f"Project Info: {project_faq}\n"
         f"Buyer Page Link (floor plans, EMI calculator, Site Visit / Google Meet booking): {buyer_link}"
     )

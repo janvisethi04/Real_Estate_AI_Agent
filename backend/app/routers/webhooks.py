@@ -10,7 +10,7 @@ import websockets
 
 from app.config import settings
 from app.db import get_pool, publish_dashboard_event
-from app.services.ai_agent import generate_whatsapp_reply
+from app.services.ai_agent import extract_qualification_from_text, generate_whatsapp_reply
 from app.services.auth import verify_twilio_signature
 from app.services.guardrails import is_dnd_message
 from app.services.leads import apply_qualification, log_message, mark_dnd, upsert_lead
@@ -110,6 +110,22 @@ async def twilio_whatsapp_inbound(
         link = f"{settings.BUYER_PORTAL_BASE_URL.rstrip('/')}/p/{lead['buyer_token']}"
         reply_text = f"Koi baat nahi! Aap apna naya date/time slot yahan se choose kar sakte hain: {link}"
     else:
+        extracted = await extract_qualification_from_text(Body)
+        if extracted and any(
+            extracted.get(k) is not None
+            for k in ("budget_lakhs", "preferred_bhk", "preferred_locality", "timeline", "purpose")
+        ):
+            is_partial = extracted.get("budget_lakhs") is None
+            lead = await apply_qualification(
+                lead_id=lead["id"],
+                budget_lakhs=extracted.get("budget_lakhs"),
+                preferred_bhk=extracted.get("preferred_bhk"),
+                preferred_locality=extracted.get("preferred_locality"),
+                timeline=extracted.get("timeline"),
+                purpose=extracted.get("purpose"),
+                partial=is_partial,
+            )
+
         pool = get_pool()
         async with pool.acquire() as conn:
             proj = await conn.fetchrow("SELECT faq_text FROM projects ORDER BY created_at ASC LIMIT 1")
