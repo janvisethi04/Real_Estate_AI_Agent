@@ -27,6 +27,8 @@ class Settings(BaseSettings):
 
     META_VERIFY_TOKEN: str = "converse_meta_verify_2026"
     META_PAGE_ACCESS_TOKEN: str = ""
+    META_WHATSAPP_TOKEN: str = ""
+    META_PHONE_NUMBER_ID: str = ""
 
     DASHBOARD_USERNAME: str = "broker"
     DASHBOARD_PASSWORD: str = "converse2026"

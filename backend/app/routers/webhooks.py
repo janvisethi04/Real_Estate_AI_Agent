@@ -61,6 +61,93 @@ async def meta_webhook_ingest(request: Request):
     return {"ok": True, "ingested": ingested}
 
 
+@router.get("/webhooks/meta/whatsapp")
+async def meta_whatsapp_verify(
+    hub_mode: str = Query(default="", alias="hub.mode"),
+    hub_verify_token: str = Query(default="", alias="hub.verify_token"),
+    hub_challenge: str = Query(default="", alias="hub.challenge"),
+):
+    if hub_mode == "subscribe" and hub_verify_token == settings.META_VERIFY_TOKEN:
+        return PlainTextResponse(content=hub_challenge)
+    raise HTTPException(status_code=403, detail="Meta WhatsApp verification failed")
+
+
+@router.post("/webhooks/meta/whatsapp")
+async def meta_whatsapp_inbound(request: Request):
+    """Official Meta WhatsApp Cloud API inbound webhook."""
+    payload = await request.json()
+    for entry in payload.get("entry", []):
+        for change in entry.get("changes", []):
+            value = change.get("value", {})
+            contacts = {c.get("wa_id"): c.get("profile", {}).get("name") for c in value.get("contacts", [])}
+            for msg in value.get("messages", []):
+                if msg.get("type") != "text":
+                    continue
+                from_phone = msg.get("from", "")
+                body_text = msg.get("text", {}).get("body", "")
+                msg_id = msg.get("id", "")
+                profile_name = contacts.get(from_phone)
+
+                lead, _ = await upsert_lead(phone=from_phone, name=profile_name, source="whatsapp")
+                await log_message(
+                    lead_id=lead["id"],
+                    channel="whatsapp",
+                    direction="inbound",
+                    sender="user",
+                    body=body_text,
+                    external_sid=msg_id,
+                )
+
+                if is_dnd_message(body_text):
+                    await mark_dnd(lead["id"], reason="whatsapp_opt_out")
+                    reply = "Understood. Aapko ab koi call ya message nahi aayega. Dhanyavaad!"
+                    sid = send_whatsapp_message(lead["phone"], reply)
+                    await log_message(lead["id"], "whatsapp", "outbound", "system", reply, external_sid=sid)
+                    continue
+
+                if lead["dnd"]:
+                    continue
+
+                if lead["ai_paused"]:
+                    await publish_dashboard_event(
+                        "broker_inbox_ping",
+                        {"lead_id": str(lead["id"]), "body": body_text},
+                    )
+                    continue
+
+                extracted = await extract_qualification_from_text(body_text)
+                if extracted and any(
+                    extracted.get(k) is not None
+                    for k in ("budget_lakhs", "preferred_bhk", "preferred_locality", "timeline", "purpose")
+                ):
+                    is_partial = extracted.get("budget_lakhs") is None
+                    lead = await apply_qualification(
+                        lead_id=lead["id"],
+                        budget_lakhs=extracted.get("budget_lakhs"),
+                        preferred_bhk=extracted.get("preferred_bhk"),
+                        preferred_locality=extracted.get("preferred_locality"),
+                        timeline=extracted.get("timeline"),
+                        purpose=extracted.get("purpose"),
+                        partial=is_partial,
+                    )
+
+                pool = get_pool()
+                async with pool.acquire() as conn:
+                    proj = await conn.fetchrow("SELECT faq_text FROM projects ORDER BY created_at ASC LIMIT 1")
+                faq = proj["faq_text"] if proj else ""
+                reply_text = await generate_whatsapp_reply(lead, body_text, faq)
+                sid = send_whatsapp_message(lead["phone"], reply_text)
+                await log_message(
+                    lead_id=lead["id"],
+                    channel="whatsapp",
+                    direction="outbound",
+                    sender="ai",
+                    body=reply_text,
+                    external_sid=sid,
+                )
+    return {"ok": True}
+
+
 def _twiml_message(text: str) -> Response:
     xml = f'<?xml version="1.0" encoding="UTF-8"?>\n<Response><Message>{xml_escape(text)}</Message></Response>'
     return Response(content=xml, media_type="text/xml")
