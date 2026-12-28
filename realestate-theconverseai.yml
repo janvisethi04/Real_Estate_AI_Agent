@@ -1,0 +1,30 @@
+http:
+  routers:
+    realestate-web:
+      rule: "Host(`realestate.theconverseai.com`)"
+      entrypoints:
+        - websecure
+      tls:
+        certResolver: letsencrypt
+      service: realestate-web
+      priority: 10
+
+    realestate-api:
+      rule: "Host(`api-realestate.theconverseai.com`)"
+      entrypoints:
+        - websecure
+      tls:
+        certResolver: letsencrypt
+      service: realestate-api
+      priority: 10
+
+  services:
+    realestate-web:
+      loadBalancer:
+        servers:
+          - url: "http://127.0.0.1:3100"
+
+    realestate-api:
+      loadBalancer:
+        servers:
+          - url: "http://127.0.0.1:8110"
