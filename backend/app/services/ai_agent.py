@@ -28,7 +28,11 @@ async def generate_whatsapp_reply(
         payload = {
             "system_instruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_message}]}],
-            "generationConfig": {"temperature": 0.4, "maxOutputTokens": 240},
+            "generationConfig": {
+                "temperature": 0.4,
+                "maxOutputTokens": 600,
+                "thinkingConfig": {"thinkingBudget": 0},
+            },
         }
         try:
             async with httpx.AsyncClient(timeout=15.0) as client:

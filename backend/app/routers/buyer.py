@@ -48,10 +48,17 @@ async def get_buyer_page(token: str):
         if not lead:
             raise HTTPException(status_code=404, detail="Buyer page not found")
 
-        project = await conn.fetchrow("SELECT * FROM projects ORDER BY created_at ASC LIMIT 1")
+        projects = await conn.fetch("SELECT * FROM projects ORDER BY created_at ASC")
+        project = projects[0] if projects else None
         units = await conn.fetch(
-            "SELECT * FROM units WHERE project_id = $1 AND is_available = TRUE ORDER BY price_lakhs ASC",
-            project["id"],
+            """
+            SELECT u.*, p.name AS project_name, p.locality AS project_locality,
+                   p.possession_status, p.rera_id, p.map_pin_url
+            FROM units u
+            JOIN projects p ON p.id = u.project_id
+            WHERE u.is_available = TRUE
+            ORDER BY u.price_lakhs ASC
+            """
         )
         visits = await conn.fetch(
             "SELECT * FROM site_visits WHERE lead_id = $1 ORDER BY created_at DESC LIMIT 5",
@@ -70,6 +77,7 @@ async def get_buyer_page(token: str):
             "reschedule_count": lead["reschedule_count"],
         },
         "project": dict(project) if project else None,
+        "projects": [dict(p) for p in projects],
         "units": [dict(u) for u in units],
         "visits": [dict(v) for v in visits],
     }

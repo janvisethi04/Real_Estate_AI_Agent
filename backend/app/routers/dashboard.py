@@ -67,8 +67,16 @@ class UnitIn(BaseModel):
     bhk: int
     carpet_area_sqft: int
     price_lakhs: float
+    property_type: str = "Apartment"
+    listing_type: str = "buy"
+    facing: str = "Park Facing"
+    furnishing: str = "Semi-Furnished"
     floor_plan_url: Optional[str] = None
     brochure_url: Optional[str] = None
+
+
+class VisitStatusIn(BaseModel):
+    status: str  # completed | no_show | cancelled
 
 
 @router.post("/auth/login")
@@ -346,8 +354,11 @@ async def create_unit(body: UnitIn, _user: str = Depends(verify_dashboard_token)
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
             """
-            INSERT INTO units (project_id, title, bhk, carpet_area_sqft, price_lakhs, floor_plan_url, brochure_url)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            INSERT INTO units (
+                project_id, title, bhk, carpet_area_sqft, price_lakhs,
+                property_type, listing_type, facing, furnishing, floor_plan_url, brochure_url
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
             RETURNING *
             """,
             body.project_id,
@@ -355,10 +366,73 @@ async def create_unit(body: UnitIn, _user: str = Depends(verify_dashboard_token)
             body.bhk,
             body.carpet_area_sqft,
             body.price_lakhs,
-            body.floor_plan_url,
+            body.property_type,
+            body.listing_type,
+            body.facing,
+            body.furnishing,
+            body.floor_plan_url or "https://placehold.co/800x600/png?text=Floor+Plan",
             body.brochure_url,
         )
     return {"ok": True, "unit": dict(row)}
+
+
+@router.post("/dashboard/leads/{lead_id}/call")
+async def trigger_lead_voice_call(lead_id: UUID, _user: str = Depends(verify_dashboard_token)):
+    """1-click Outbound Gemini Speech-to-Speech AI Voice Call from Broker Dashboard."""
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        lead = await conn.fetchrow("SELECT * FROM leads WHERE id = $1", lead_id)
+        if not lead:
+            raise HTTPException(status_code=404, detail="Lead not found")
+        if lead["dnd"]:
+            raise HTTPException(status_code=400, detail="Lead is on Global DND")
+
+        call_sid = trigger_outbound_voice_call(lead["phone"], lead["id"])
+        if not call_sid:
+            raise HTTPException(
+                status_code=400,
+                detail="Twilio Voice call could not be placed. Ensure a valid Twilio Voice Number is claimed in .env and destination number is verified on Trial.",
+            )
+        await conn.execute(
+            "UPDATE leads SET stage = 'CALL_INITIATED', updated_at = NOW() WHERE id = $1",
+            lead_id,
+        )
+        await conn.execute(
+            "INSERT INTO call_logs (lead_id, twilio_call_sid, direction, status) VALUES ($1, $2, 'outbound', 'initiated')",
+            lead_id,
+            call_sid,
+        )
+    await publish_dashboard_event("voice_call_triggered", {"lead_id": str(lead_id), "call_sid": call_sid})
+    return {"ok": True, "call_sid": call_sid}
+
+
+@router.post("/dashboard/visits/{visit_id}/status")
+async def update_visit_status(
+    visit_id: UUID, body: VisitStatusIn, _user: str = Depends(verify_dashboard_token)
+):
+    if body.status not in ("completed", "no_show", "cancelled"):
+        raise HTTPException(status_code=400, detail="Invalid visit status")
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        visit = await conn.fetchrow(
+            "UPDATE site_visits SET status = $2, updated_at = NOW() WHERE id = $1 RETURNING *",
+            visit_id,
+            body.status,
+        )
+        if not visit:
+            raise HTTPException(status_code=404, detail="Visit not found")
+        if body.status == "completed":
+            await conn.execute(
+                "UPDATE leads SET stage = 'VISIT_COMPLETED', updated_at = NOW() WHERE id = $1",
+                visit["lead_id"],
+            )
+        elif body.status == "no_show":
+            await conn.execute(
+                "UPDATE leads SET drop_off_stage = 'visit_no_show', updated_at = NOW() WHERE id = $1",
+                visit["lead_id"],
+            )
+    await publish_dashboard_event("visit_updated", {"visit_id": str(visit_id), "status": body.status})
+    return {"ok": True, "visit": dict(visit)}
 
 
 @router.get("/dashboard/events")
