@@ -30,7 +30,6 @@ async def extract_qualification_from_text(user_message: str) -> Optional[dict]:
             "temperature": 0.1,
             "maxOutputTokens": 250,
             "responseMimeType": "application/json",
-            "thinkingConfig": {"thinkingBudget": 0},
         },
     }
     try:
@@ -82,7 +81,6 @@ async def generate_whatsapp_reply(
             "generationConfig": {
                 "temperature": 0.4,
                 "maxOutputTokens": 600,
-                "thinkingConfig": {"thinkingBudget": 0},
             },
         }
         try:
