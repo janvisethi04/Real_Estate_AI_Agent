@@ -1,7 +1,7 @@
 http:
   routers:
     realestate-web:
-      rule: "Host(`realestate.theconverseai.com`)"
+      rule: "Host(`realestateaiagent.theconverseai.com`)"
       entrypoints:
         - websecure
       tls:
@@ -10,7 +10,7 @@ http:
       priority: 10
 
     realestate-api:
-      rule: "Host(`api-realestate.theconverseai.com`)"
+      rule: "Host(`api-realestateaiagent.theconverseai.com`)"
       entrypoints:
         - websecure
       tls:

@@ -7,8 +7,8 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "postgresql+asyncpg://converse:converse_secret_2026@postgres:5432/converse_re"
     REDIS_URL: str = "redis://redis:6379/0"
 
-    PUBLIC_BASE_URL: str = "https://api-realestate.theconverseai.com"
-    BUYER_PORTAL_BASE_URL: str = "https://realestate.theconverseai.com"
+    PUBLIC_BASE_URL: str = "https://api-realestateaiagent.theconverseai.com"
+    BUYER_PORTAL_BASE_URL: str = "https://realestateaiagent.theconverseai.com"
 
     TWILIO_ACCOUNT_SID: str = ""
     TWILIO_AUTH_TOKEN: str = ""
