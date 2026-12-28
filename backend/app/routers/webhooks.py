@@ -2,6 +2,7 @@ import asyncio
 import audioop
 import base64
 import json
+from xml.sax.saxutils import escape as xml_escape
 from uuid import UUID
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import PlainTextResponse, Response
@@ -80,9 +81,11 @@ async def twilio_whatsapp_inbound(
     if is_dnd_message(Body):
         await mark_dnd(lead["id"], reason="whatsapp_opt_out")
         reply = "Understood. Aapko ab koi call ya message nahi aayega. Dhanyavaad!"
-        send_whatsapp_message(lead["phone"], reply)
         await log_message(lead["id"], "whatsapp", "outbound", "system", reply)
-        return Response(content="<Response></Response>", media_type="application/xml")
+        return Response(
+            content=f"<Response><Message>{xml_escape(reply)}</Message></Response>",
+            media_type="application/xml",
+        )
 
     if lead["dnd"]:
         return Response(content="<Response></Response>", media_type="application/xml")
@@ -107,16 +110,18 @@ async def twilio_whatsapp_inbound(
         faq = proj["faq_text"] if proj else ""
         reply_text = await generate_whatsapp_reply(lead, Body, faq)
 
-    sid = send_whatsapp_message(lead["phone"], reply_text)
     await log_message(
         lead_id=lead["id"],
         channel="whatsapp",
         direction="outbound",
         sender="ai",
         body=reply_text,
-        external_sid=sid,
+        external_sid="twiml-reply",
     )
-    return Response(content="<Response></Response>", media_type="application/xml")
+    return Response(
+        content=f"<Response><Message>{xml_escape(reply_text)}</Message></Response>",
+        media_type="application/xml",
+    )
 
 
 @router.post("/webhooks/twilio/voice", dependencies=[Depends(verify_twilio_signature)])
