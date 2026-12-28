@@ -458,6 +458,22 @@ async def run_automations_now(_user: str = Depends(verify_dashboard_token)):
     return {"ok": True}
 
 
+@router.get("/dashboard/calls")
+async def list_call_logs(_user: str = Depends(verify_dashboard_token)):
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT cl.*, l.name AS lead_name, l.phone AS lead_phone, l.stage AS lead_stage
+            FROM call_logs cl
+            JOIN leads l ON l.id = cl.lead_id
+            ORDER BY cl.created_at DESC
+            LIMIT 50
+            """
+        )
+    return {"calls": [dict(r) for r in rows]}
+
+
 @router.get("/dashboard/events")
 async def sse_events():
     redis = get_redis()
