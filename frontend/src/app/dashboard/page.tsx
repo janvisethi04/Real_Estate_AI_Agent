@@ -338,11 +338,13 @@ export default function BrokerDashboardPage() {
           className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-7 shadow-xl"
         >
           <div className="flex items-center gap-3">
-            <img
-              src="/converse-logo.png"
-              alt="Converse AI"
-              className="h-10 w-auto object-contain"
-            />
+            <div className="flex h-10 w-36 items-center justify-center overflow-hidden">
+              <img
+                src="/converse-logo.png"
+                alt="Converse AI"
+                className="h-48 w-48 max-w-none object-contain"
+              />
+            </div>
             <div>
               <p className="text-xs font-semibold text-slate-500">Real Estate Live Spatial Hub</p>
             </div>
@@ -393,11 +395,11 @@ export default function BrokerDashboardPage() {
       <header className="border-b border-slate-200/80 bg-white/90 px-5 py-3 backdrop-blur-md">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2">
+            <div className="flex h-9 w-32 items-center justify-center overflow-hidden">
               <img
                 src="/converse-logo.png"
                 alt="Converse AI"
-                className="h-9 w-auto object-contain"
+                className="h-44 w-44 max-w-none object-contain"
               />
             </div>
 
