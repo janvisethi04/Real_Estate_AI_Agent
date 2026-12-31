@@ -338,12 +338,13 @@ export default function BrokerDashboardPage() {
           className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-7 shadow-xl"
         >
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 ring-1 ring-emerald-200">
-              <Lock className="h-5 w-5 text-emerald-600" />
-            </div>
+            <img
+              src="/converse-logo.png"
+              alt="Converse AI"
+              className="h-10 w-auto object-contain"
+            />
             <div>
-              <h1 className="text-lg font-bold text-slate-900">ConverseAI Real Estate</h1>
-              <p className="text-xs text-slate-500">Live Spatial Hub Login</p>
+              <p className="text-xs font-semibold text-slate-500">Real Estate Live Spatial Hub</p>
             </div>
           </div>
           <div className="mt-6 space-y-4">
@@ -392,13 +393,12 @@ export default function BrokerDashboardPage() {
       <header className="border-b border-slate-200/80 bg-white/90 px-5 py-3 backdrop-blur-md">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500 text-white shadow-sm">
-                <Activity className="h-4 w-4" />
-              </div>
-              <span className="text-sm font-extrabold tracking-tight text-slate-900">
-                ConverseAI Real Estate
-              </span>
+            <div className="flex items-center gap-2">
+              <img
+                src="/converse-logo.png"
+                alt="Converse AI"
+                className="h-9 w-auto object-contain"
+              />
             </div>
 
             <div className="hidden border-l border-slate-200 pl-4 sm:block">
