@@ -59,6 +59,8 @@ export default function BrokerDashboardPage() {
   const [toast, setToast] = useState("");
   const [holdSeconds, setHoldSeconds] = useState(161); // 02:41
   const [monitorAudio, setMonitorAudio] = useState(false);
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [showNotifs, setShowNotifs] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   const [inventory, setInventory] = useState<{ projects: any[]; units: any[] }>({
@@ -170,7 +172,16 @@ export default function BrokerDashboardPage() {
     if (!token) return;
     refresh();
     const es = new EventSource(`${API_URL}/api/dashboard/events`);
-    es.onmessage = () => {
+    es.onmessage = (e) => {
+      try {
+        const evt = JSON.parse(e.data);
+        if (evt.type === "broker_notification" || evt.type === "lead_created" || evt.type === "lead_qualified") {
+          const title = evt.data?.title || evt.type.replaceAll("_", " ").toUpperCase();
+          const msg = evt.data?.message || `Lead ${evt.data?.phone || evt.data?.stage || "updated"}`;
+          setNotifications((prev) => [{ title, msg, time: new Date().toLocaleTimeString() }, ...prev].slice(0, 10));
+          showToast(`${title}: ${msg}`);
+        }
+      } catch {}
       refresh();
       if (selectedId) loadDetail(selectedId);
     };
@@ -288,6 +299,17 @@ export default function BrokerDashboardPage() {
     });
     showToast(`Visit marked ${status}`);
     refresh();
+  }
+
+  async function markConversion(leadId: string, outcome: "CONVERTED" | "NOT_CONVERTED") {
+    await fetch(`${API_URL}/api/dashboard/leads/${leadId}/conversion`, {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({ outcome }),
+    });
+    showToast(`Lead marked as ${outcome}`);
+    refresh();
+    if (selectedId === leadId) loadDetail(leadId);
   }
 
   async function createProject(e: React.FormEvent) {
@@ -443,13 +465,43 @@ export default function BrokerDashboardPage() {
               {activeLead?.ai_paused ? "Resume AI" : "Broker Live Takeover / Resume AI"}
             </button>
 
-            <button
-              onClick={runAutomationsNow}
-              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50"
-              title="Run Automation Sweep"
-            >
-              <Bell className="h-4 w-4" />
-            </button>
+            <div className="relative">
+              <button
+                onClick={() => setShowNotifs(!showNotifs)}
+                className="relative rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50"
+                title="Live Broker Notifications"
+              >
+                <Bell className="h-4 w-4" />
+                {notifications.length > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[9px] font-bold text-white">
+                    {notifications.length}
+                  </span>
+                )}
+              </button>
+              {showNotifs && (
+                <div className="absolute right-0 z-50 mt-2 w-72 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl">
+                  <div className="mb-2 flex items-center justify-between text-xs font-bold text-slate-800">
+                    <span>Live Agent Notifications</span>
+                    <button onClick={() => setNotifications([])} className="text-[10px] text-slate-400">
+                      Clear
+                    </button>
+                  </div>
+                  <div className="max-h-60 space-y-2 overflow-y-auto text-xs">
+                    {notifications.length === 0 ? (
+                      <div className="py-4 text-center text-slate-400">No new notifications</div>
+                    ) : (
+                      notifications.map((n, i) => (
+                        <div key={i} className="rounded-xl bg-slate-50 p-2.5">
+                          <div className="font-bold text-slate-900">{n.title}</div>
+                          <div className="text-[11px] text-slate-600">{n.msg}</div>
+                          <div className="mt-0.5 text-[9px] text-slate-400">{n.time}</div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
 
             <button
               onClick={logout}
@@ -963,7 +1015,7 @@ export default function BrokerDashboardPage() {
                     <div className="mt-1 text-xs text-slate-500">
                       {new Date(v.slot_start).toLocaleString()} • {v.lead_phone}
                     </div>
-                    <div className="mt-3 flex gap-2">
+                    <div className="mt-3 flex flex-wrap gap-2">
                       <button
                         onClick={() => updateVisitStatus(v.id, "completed")}
                         className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white"
@@ -975,6 +1027,18 @@ export default function BrokerDashboardPage() {
                         className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700"
                       >
                         <XCircle className="h-3.5 w-3.5" /> No-Show
+                      </button>
+                      <button
+                        onClick={() => markConversion(v.lead_id, "CONVERTED")}
+                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white"
+                      >
+                        Mark Converted
+                      </button>
+                      <button
+                        onClick={() => markConversion(v.lead_id, "NOT_CONVERTED")}
+                        className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700"
+                      >
+                        Not Converted
                       </button>
                     </div>
                   </div>

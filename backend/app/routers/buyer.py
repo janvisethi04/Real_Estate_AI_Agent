@@ -1,12 +1,16 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Optional
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from app.db import get_pool
-from app.services.leads import record_buyer_event
+from app.config import settings
+from app.db import get_pool, publish_dashboard_event
+from app.services.ai_agent import extract_qualification_from_text, generate_whatsapp_reply
+from app.services.automations import log_ai_action
+from app.services.guardrails import IST, is_dnd_message
+from app.services.leads import apply_qualification, log_message, mark_dnd, record_buyer_event
 from app.services.visits import (
     book_visit,
     generate_ics,
@@ -38,6 +42,109 @@ class RescheduleVisitIn(BaseModel):
 class VisitFeedbackIn(BaseModel):
     rating: int
     outcome: str  # ready_to_book | alt_option | thinking
+
+
+class PublicWhatsappIn(BaseModel):
+    buyer_token: str
+    message: str
+
+
+@router.post("/public/whatsapp-chat")
+async def public_whatsapp_chat(body: PublicWhatsappIn):
+    """
+    Powers the /user WhatsApp screen after Instagram Lead Form submit:
+    asks preliminary questions + call availability, updates CRM live,
+    schedules callback if user picks a call time, and shares /p/[token].
+    """
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        lead = await conn.fetchrow("SELECT * FROM leads WHERE buyer_token = $1", body.buyer_token)
+        if not lead:
+            raise HTTPException(status_code=404, detail="Lead not found")
+        lead_dict = dict(lead)
+
+    await log_message(lead_dict["id"], "whatsapp", "inbound", "user", body.message)
+
+    if is_dnd_message(body.message):
+        await mark_dnd(lead_dict["id"], reason="whatsapp_opt_out")
+        reply = "Understood. Aapko ab koi call ya message nahi aayega. Dhanyavaad!"
+        await log_message(lead_dict["id"], "whatsapp", "outbound", "system", reply)
+        return {"ok": True, "reply": reply, "dnd": True}
+
+    lower = body.message.lower()
+    call_slot_scheduled = None
+    now_ist = datetime.now(IST)
+    if "5" in lower or "evening" in lower or "shaam" in lower:
+        call_slot_scheduled = now_ist.replace(hour=17, minute=0, second=0, microsecond=0)
+    elif "tomorrow" in lower or "kal" in lower or "11" in lower:
+        call_slot_scheduled = (now_ist + timedelta(days=1)).replace(hour=11, minute=0, second=0, microsecond=0)
+    elif "call now" in lower or "abhi" in lower:
+        call_slot_scheduled = now_ist
+
+    if call_slot_scheduled is not None:
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "INSERT INTO callback_queue (lead_id, reason, scheduled_for) VALUES ($1, $2, $3)",
+                lead_dict["id"],
+                f"User requested call availability: {body.message[:60]}",
+                call_slot_scheduled,
+            )
+        await log_ai_action(
+            "CALL_AVAILABILITY_SAVED",
+            f"Scheduled AI Voice Call for {lead_dict['name'] or lead_dict['phone']} ({body.message[:40]})",
+            str(lead_dict["id"]),
+        )
+        await publish_dashboard_event(
+            "broker_notification",
+            {
+                "title": "Voice Call Availability Captured",
+                "message": f"{lead_dict['name'] or lead_dict['phone']} requested: {body.message[:50]}",
+                "lead_id": str(lead_dict["id"]),
+            },
+        )
+
+    extracted = await extract_qualification_from_text(body.message)
+    if extracted and any(
+        extracted.get(k) is not None
+        for k in ("budget_lakhs", "preferred_bhk", "preferred_locality", "timeline", "purpose")
+    ):
+        is_partial = extracted.get("budget_lakhs") is None
+        lead_dict = await apply_qualification(
+            lead_id=lead_dict["id"],
+            budget_lakhs=extracted.get("budget_lakhs"),
+            preferred_bhk=extracted.get("preferred_bhk"),
+            preferred_locality=extracted.get("preferred_locality"),
+            timeline=extracted.get("timeline"),
+            purpose=extracted.get("purpose"),
+            partial=is_partial,
+        )
+
+    async with pool.acquire() as conn:
+        proj = await conn.fetchrow("SELECT faq_text FROM projects ORDER BY created_at ASC LIMIT 1")
+    faq = proj["faq_text"] if proj else ""
+
+    prompt_msg = (
+        f"{body.message}\n"
+        "[Instruction: Keep it conversational in Hinglish. If call availability wasn't mentioned yet, ask 'Voice AI advisor aapko kab call kare — Abhi, Shaam 5-7 PM, ya Kal 11 AM?'. "
+        "Also share their Personalized Buyer Page link if they shared budget/BHK.]"
+    )
+    reply_text = await generate_whatsapp_reply(lead_dict, prompt_msg, faq)
+    await log_message(lead_dict["id"], "whatsapp", "outbound", "ai", reply_text)
+
+    buyer_url = f"{settings.BUYER_PORTAL_BASE_URL.rstrip('/')}/p/{lead_dict['buyer_token']}"
+    return {
+        "ok": True,
+        "reply": reply_text,
+        "lead": {
+            "id": str(lead_dict["id"]),
+            "stage": lead_dict["stage"],
+            "budget_lakhs": float(lead_dict["budget_lakhs"]) if lead_dict["budget_lakhs"] else None,
+            "preferred_bhk": lead_dict["preferred_bhk"],
+            "score_label": lead_dict["score_label"],
+            "buyer_token": lead_dict["buyer_token"],
+        },
+        "buyer_url": buyer_url,
+    }
 
 
 @router.get("/buyer/{token}")

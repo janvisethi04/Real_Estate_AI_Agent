@@ -82,6 +82,10 @@ class VisitStatusIn(BaseModel):
     status: str  # completed | no_show | cancelled
 
 
+class ConversionIn(BaseModel):
+    outcome: str  # CONVERTED | NOT_CONVERTED
+
+
 @router.post("/auth/login")
 async def login(body: LoginIn):
     if body.username != settings.DASHBOARD_USERNAME or body.password != settings.DASHBOARD_PASSWORD:
@@ -485,6 +489,44 @@ async def update_visit_status(
             )
     await publish_dashboard_event("visit_updated", {"visit_id": str(visit_id), "status": body.status})
     return {"ok": True, "visit": dict(visit)}
+
+
+@router.post("/dashboard/leads/{lead_id}/conversion")
+async def update_lead_conversion(
+    lead_id: UUID, body: ConversionIn, _user: str = Depends(verify_dashboard_token)
+):
+    if body.outcome not in ("CONVERTED", "NOT_CONVERTED"):
+        raise HTTPException(status_code=400, detail="outcome must be CONVERTED or NOT_CONVERTED")
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        lead = await conn.fetchrow(
+            """
+            UPDATE leads
+            SET stage = $2,
+                drop_off_stage = CASE WHEN $2 = 'NOT_CONVERTED' THEN 'post_visit_not_converted' ELSE NULL END,
+                updated_at = NOW()
+            WHERE id = $1
+            RETURNING *
+            """,
+            lead_id,
+            body.outcome,
+        )
+        if not lead:
+            raise HTTPException(status_code=404, detail="Lead not found")
+    await log_ai_action(
+        f"LEAD_{body.outcome}",
+        f"Post-site-visit status updated to {body.outcome} for {lead['name'] or lead['phone']}",
+        str(lead_id),
+    )
+    await publish_dashboard_event(
+        "broker_notification",
+        {
+            "title": f"Site Visit Outcome: {body.outcome}",
+            "message": f"{lead['name'] or lead['phone']} marked as {body.outcome}",
+            "lead_id": str(lead_id),
+        },
+    )
+    return {"ok": True, "lead": dict(lead)}
 
 
 @router.get("/dashboard/automations")
