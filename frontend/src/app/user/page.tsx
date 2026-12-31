@@ -15,8 +15,10 @@ import {
   MoreHorizontal,
   PlusSquare,
   Send,
+  Signal,
   Sparkles,
   User,
+  Wifi,
   X,
 } from "lucide-react";
 
@@ -127,9 +129,34 @@ export default function UserExperiencePage() {
         <span className={step === "whatsapp" ? "font-bold text-emerald-600" : ""}>3. WhatsApp AI Chat</span>
       </div>
 
-      {/* Compact Mobile Device Frame (Fits 100% without scroll) */}
-      <div className="relative h-[min(575px,calc(100vh-76px))] w-full max-w-[360px] overflow-hidden rounded-[32px] border-[5px] border-slate-900 bg-white shadow-2xl">
-        {/* STAGE 1 & 2: INSTAGRAM MOCKUP AD + LEAD FORM MODAL */}
+      {/* Authentic Smartphone Mockup Frame */}
+      <div className="relative flex h-[min(590px,calc(100vh-72px))] w-full max-w-[336px] flex-col overflow-hidden rounded-[42px] border-[8px] border-slate-900 bg-white shadow-[0_24px_60px_rgba(15,23,42,0.28)] ring-2 ring-slate-700/40">
+        {/* Side Hardware Buttons */}
+        <span className="pointer-events-none absolute -left-[11px] top-24 h-8 w-[3px] rounded-l bg-slate-700" />
+        <span className="pointer-events-none absolute -left-[11px] top-36 h-11 w-[3px] rounded-l bg-slate-700" />
+        <span className="pointer-events-none absolute -right-[11px] top-28 h-14 w-[3px] rounded-r bg-slate-700" />
+
+        {/* Mobile OS Status Bar + Dynamic Island */}
+        <div
+          className={`flex shrink-0 items-center justify-between px-5 pb-1.5 pt-2 text-[10px] font-bold ${
+            step === "whatsapp" ? "bg-[#075E54] text-white" : "bg-white text-slate-900"
+          }`}
+        >
+          <span>9:41</span>
+          <div className="flex h-4 w-20 items-center justify-end rounded-full bg-slate-950 px-2">
+            <span className="h-1.5 w-1.5 rounded-full bg-slate-700 ring-1 ring-slate-600" />
+          </div>
+          <div className="flex items-center gap-1">
+            <Signal className="h-3 w-3" />
+            <Wifi className="h-3 w-3" />
+            <div className="flex h-2.5 w-4 items-center rounded-[3px] border border-current p-[1px]">
+              <div className="h-full w-3/4 rounded-[1px] bg-current" />
+            </div>
+          </div>
+        </div>
+
+        <div className="relative flex-1 overflow-hidden">
+          {/* STAGE 1 & 2: INSTAGRAM MOCKUP AD + LEAD FORM MODAL */}
         {(step === "instagram" || step === "form") && (
           <div className="flex h-full flex-col bg-white">
             {/* IG Top Bar */}
@@ -405,6 +432,16 @@ export default function UserExperiencePage() {
             </form>
           </div>
         )}
+        </div>
+
+        {/* Mobile OS Home Indicator Pill */}
+        <div
+          className={`flex shrink-0 justify-center py-1.5 ${
+            step === "whatsapp" ? "bg-[#F0F2F5]" : "bg-white"
+          }`}
+        >
+          <span className="h-1 w-24 rounded-full bg-slate-900/25" />
+        </div>
       </div>
 
       {buyerUrl && (
