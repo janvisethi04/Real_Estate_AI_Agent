@@ -4,8 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
+  Bell,
   Bot,
   Building2,
+  Calendar,
   CalendarCheck,
   CheckCircle2,
   Clock,
@@ -14,6 +16,7 @@ import {
   Lock,
   LogOut,
   MessageSquare,
+  Mic,
   PauseCircle,
   PhoneCall,
   PlayCircle,
@@ -25,7 +28,7 @@ import {
   Sparkles,
   UserCheck,
   Users,
-  Video,
+  Volume2,
   XCircle,
   Zap,
 } from "lucide-react";
@@ -33,7 +36,7 @@ import VoiceAgentWidget from "@/components/VoiceAgentWidget";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://api-realestateaiagent.theconverseai.com";
 
-type ViewMode = "command" | "leads" | "visits" | "inventory";
+type ViewMode = "spatial" | "leads" | "visits" | "inventory";
 
 export default function BrokerDashboardPage() {
   const [token, setToken] = useState<string>("");
@@ -41,10 +44,9 @@ export default function BrokerDashboardPage() {
   const [password, setPassword] = useState("converse2026");
   const [loginErr, setLoginErr] = useState("");
 
-  const [view, setView] = useState<ViewMode>("command");
+  const [view, setView] = useState<ViewMode>("spatial");
   const [overview, setOverview] = useState<any>(null);
   const [leads, setLeads] = useState<any[]>([]);
-  const [calls, setCalls] = useState<any[]>([]);
   const [automations, setAutomations] = useState<Record<string, boolean>>({});
   const [aiActions, setAiActions] = useState<any[]>([]);
 
@@ -55,19 +57,9 @@ export default function BrokerDashboardPage() {
   const [chatInput, setChatInput] = useState("");
   const [quickCmd, setQuickCmd] = useState("");
   const [toast, setToast] = useState("");
-  const [holdSeconds, setHoldSeconds] = useState(154); // 02:34 live countdown
+  const [holdSeconds, setHoldSeconds] = useState(161); // 02:41
+  const [monitorAudio, setMonitorAudio] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const t = setInterval(() => {
-      setHoldSeconds((s) => (s > 0 ? s - 1 : 180));
-    }, 1000);
-    return () => clearInterval(t);
-  }, []);
-
-  const holdTimerStr = `${String(Math.floor(holdSeconds / 60)).padStart(2, "0")}:${String(
-    holdSeconds % 60
-  ).padStart(2, "0")}`;
 
   const [inventory, setInventory] = useState<{ projects: any[]; units: any[] }>({
     projects: [],
@@ -85,6 +77,15 @@ export default function BrokerDashboardPage() {
   const [unitArea, setUnitArea] = useState("1450");
   const [unitPrice, setUnitPrice] = useState("85");
   const [unitFacing, setUnitFacing] = useState("Park Facing");
+
+  useEffect(() => {
+    const t = setInterval(() => setHoldSeconds((s) => (s > 0 ? s - 1 : 180)), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const holdTimerStr = `${String(Math.floor(holdSeconds / 60)).padStart(2, "0")}:${String(
+    holdSeconds % 60
+  ).padStart(2, "0")}`;
 
   function showToast(msg: string) {
     setToast(msg);
@@ -127,30 +128,27 @@ export default function BrokerDashboardPage() {
 
   async function refresh() {
     if (!token) return;
-    const [ovRes, lsRes, invRes, autoRes, callRes] = await Promise.all([
+    const [ovRes, lsRes, invRes, autoRes] = await Promise.all([
       fetch(`${API_URL}/api/dashboard/overview`, { headers: authHeaders() }),
       fetch(`${API_URL}/api/dashboard/leads`, { headers: authHeaders() }),
       fetch(`${API_URL}/api/dashboard/projects`, { headers: authHeaders() }),
       fetch(`${API_URL}/api/dashboard/automations`, { headers: authHeaders() }),
-      fetch(`${API_URL}/api/dashboard/calls`, { headers: authHeaders() }),
     ]);
     if (ovRes.status === 401) {
       logout();
       return;
     }
-    const [ov, ls, inv, auto, cl] = await Promise.all([
+    const [ov, ls, inv, auto] = await Promise.all([
       ovRes.json(),
       lsRes.json(),
       invRes.json(),
       autoRes.json(),
-      callRes.json(),
     ]);
     setOverview(ov);
     setLeads(ls.leads || []);
     setInventory(inv);
     setAutomations(auto.automations || {});
     setAiActions(auto.actions || []);
-    setCalls(cl.calls || []);
     if (!unitProjectId && inv.projects?.length) {
       setUnitProjectId(inv.projects[0].id);
     }
@@ -267,7 +265,7 @@ export default function BrokerDashboardPage() {
         headers: authHeaders(),
         body: JSON.stringify({ body: cmd }),
       });
-      showToast("AI Agent executed command");
+      showToast("Command executed by ConverseAI");
       loadDetail(selectedId);
       refresh();
     }
@@ -278,19 +276,8 @@ export default function BrokerDashboardPage() {
       method: "POST",
       headers: authHeaders(),
     });
-    showToast("24/7 Automation Sweep Executed");
+    showToast("24/7 Background Sweep Executed");
     refresh();
-  }
-
-  async function toggleAutomation(key: string) {
-    const next = !automations[key];
-    setAutomations((prev) => ({ ...prev, [key]: next }));
-    await fetch(`${API_URL}/api/dashboard/automations`, {
-      method: "POST",
-      headers: authHeaders(),
-      body: JSON.stringify({ [key]: next }),
-    });
-    showToast(`${key.replaceAll("_", " ")} ${next ? "ACTIVE" : "PAUSED"}`);
   }
 
   async function updateVisitStatus(visitId: string, status: "completed" | "no_show") {
@@ -345,44 +332,44 @@ export default function BrokerDashboardPage() {
 
   if (!token) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#060B12] px-4 text-white">
+      <main className="flex min-h-screen items-center justify-center bg-[#EEF2F6] px-4">
         <form
           onSubmit={handleLogin}
-          className="w-full max-w-sm rounded-3xl border border-cyan-500/20 bg-[#0C1520] p-7 shadow-2xl"
+          className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-7 shadow-xl"
         >
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/15 ring-1 ring-cyan-400/30">
-              <Lock className="h-5 w-5 text-cyan-400" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 ring-1 ring-emerald-200">
+              <Lock className="h-5 w-5 text-emerald-600" />
             </div>
             <div>
-              <h1 className="text-lg font-bold">ConverseAI</h1>
-              <p className="text-xs text-slate-400">Autonomous Real Estate Agent</p>
+              <h1 className="text-lg font-bold text-slate-900">ConverseAI Real Estate</h1>
+              <p className="text-xs text-slate-500">Live Spatial Hub Login</p>
             </div>
           </div>
           <div className="mt-6 space-y-4">
             <div>
-              <label className="text-xs font-semibold text-slate-400">Username</label>
+              <label className="text-xs font-semibold text-slate-600">Username</label>
               <input
-                className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900/80 px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:bg-white focus:outline-none"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
               />
             </div>
             <div>
-              <label className="text-xs font-semibold text-slate-400">Password</label>
+              <label className="text-xs font-semibold text-slate-600">Password</label>
               <input
                 type="password"
-                className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900/80 px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm focus:border-emerald-500 focus:bg-white focus:outline-none"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
             </div>
-            {loginErr && <p className="text-xs text-rose-400">{loginErr}</p>}
+            {loginErr && <p className="text-xs text-rose-600">{loginErr}</p>}
             <button
               type="submit"
-              className="w-full rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 py-3 text-sm font-bold text-slate-950 transition hover:opacity-90"
+              className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700"
             >
-              Launch Command Center
+              Open Live Spatial Hub
             </button>
           </div>
         </form>
@@ -391,78 +378,80 @@ export default function BrokerDashboardPage() {
   }
 
   const activeLead = detail?.lead;
-  const stageOrder = ["NEW_LEAD", "PARTIAL_QUALIFIED", "BUYER_PAGE_SENT", "VISIT_CONFIRMED", "BOOKING_READY"];
-  const stageIdx = activeLead ? stageOrder.indexOf(activeLead.stage) : 0;
+  const activeVisit = detail?.visits?.[0] || overview?.upcoming_visits?.[0];
 
   return (
-    <div className="min-h-screen bg-[#060B12] text-slate-100">
+    <div className="min-h-screen bg-[#EEF2F6] text-slate-900">
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 rounded-xl border border-cyan-500/30 bg-[#0D1A28] px-4 py-3 text-xs font-semibold text-cyan-200 shadow-2xl">
+        <div className="fixed bottom-5 right-5 z-50 rounded-xl bg-slate-900 px-4 py-3 text-xs font-semibold text-white shadow-xl">
           {toast}
         </div>
       )}
 
-      {/* Top Glass Status Bar */}
-      <header className="border-b border-slate-800/80 bg-[#09111B]/95 px-5 py-3 backdrop-blur-md">
+      {/* Top Glass Header Bar */}
+      <header className="border-b border-slate-200/80 bg-white/90 px-5 py-3 backdrop-blur-md">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-500/15 ring-1 ring-cyan-400/30">
-              <Activity className="h-5 w-5 text-cyan-400" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-base font-extrabold tracking-tight text-white">ConverseAI</span>
-                <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-bold tracking-wider text-cyan-300 ring-1 ring-cyan-500/20">
-                  AUTONOMOUS VOICE AGENT
-                </span>
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500 text-white shadow-sm">
+                <Activity className="h-4 w-4" />
               </div>
-              <div className="text-[11px] text-slate-400">realestateaiagent.theconverseai.com</div>
+              <span className="text-sm font-extrabold tracking-tight text-slate-900">
+                ConverseAI Real Estate
+              </span>
             </div>
-          </div>
 
-          <div className="hidden items-center gap-2 rounded-xl border border-slate-800 bg-[#0D1724] px-3.5 py-2 text-xs xl:flex">
-            <Building2 className="h-4 w-4 text-cyan-400" />
-            <span className="font-semibold text-slate-200">
-              {inventory.projects?.[0]?.name || "Skyline Crest Residences"}
-            </span>
-            <span className="text-slate-500">• {inventory.projects?.[0]?.locality || "Noida"}</span>
-          </div>
-
-          <div className="flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-3.5 py-1.5 text-xs">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-            <div>
-              <div className="font-bold text-emerald-300">LIVE AGENT ACTIVE</div>
-              <div className="text-[10px] text-slate-400">
-                Gemini 3.5 + Live Voice • Leads: {leads.length} | Visits: {overview?.upcoming_visits?.length || 0}
+            <div className="hidden border-l border-slate-200 pl-4 sm:block">
+              <div className="text-xs font-bold text-slate-800">
+                {inventory.projects?.[0]?.name || "Skyline Crest Residences"} (Main Branch)
+              </div>
+              <div className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-600">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                LIVE AGENT ACTIVE
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="hidden items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-bold text-emerald-300 xl:flex">
-              <span className="h-2 w-2 rounded-full bg-emerald-400" />
-              Broker Voice Mode: ENABLED
+          <div className="flex flex-wrap items-center gap-2">
+            {/* View Switcher */}
+            <div className="flex rounded-xl bg-slate-100 p-1 text-xs">
+              {(["spatial", "leads", "visits", "inventory"] as ViewMode[]).map((v) => (
+                <button
+                  key={v}
+                  onClick={() => setView(v)}
+                  className={`rounded-lg px-3 py-1 font-semibold capitalize transition ${
+                    view === v ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  {v === "spatial" ? "Spatial Hub" : v}
+                </button>
+              ))}
             </div>
-            <div className="hidden items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-slate-300 2xl:flex">
-              <ShieldCheck className="h-3.5 w-3.5 text-cyan-400" />
-              pgvector Secured (PostgreSQL)
+
+            <div className="hidden items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 md:flex">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              DND Guard: {activeLead?.dnd ? "BLOCKED" : "ACTIVE"}
             </div>
-            {(["command", "leads", "visits", "inventory"] as ViewMode[]).map((v) => (
-              <button
-                key={v}
-                onClick={() => setView(v)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize transition ${
-                  view === v
-                    ? "bg-cyan-500 text-slate-950"
-                    : "bg-slate-800/80 text-slate-300 hover:bg-slate-800"
-                }`}
-              >
-                {v === "command" ? "Command Center" : v}
-              </button>
-            ))}
+
+            <button
+              onClick={() => toggleAi(!activeLead?.ai_paused)}
+              className="hidden items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 lg:flex"
+            >
+              <RefreshCw className="h-3.5 w-3.5 text-slate-500" />
+              {activeLead?.ai_paused ? "Resume AI" : "Broker Live Takeover / Resume AI"}
+            </button>
+
+            <button
+              onClick={runAutomationsNow}
+              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50"
+              title="Run Automation Sweep"
+            >
+              <Bell className="h-4 w-4" />
+            </button>
+
             <button
               onClick={logout}
-              className="rounded-lg border border-slate-800 bg-slate-900 p-2 text-slate-400 hover:text-white"
+              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-500 hover:text-rose-600"
               title="Sign Out"
             >
               <LogOut className="h-4 w-4" />
@@ -471,504 +460,409 @@ export default function BrokerDashboardPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1440px] p-4 sm:p-5">
-        {view === "command" && (
+      <main className="mx-auto max-w-[1440px] p-5">
+        {view === "spatial" && (
           <div className="grid gap-5 lg:grid-cols-12">
-            {/* COLUMN 1: REAL-TIME SPEECH-TO-SPEECH & CHAT AGENT */}
-            <section className="flex flex-col justify-between rounded-2xl border border-cyan-500/20 bg-[#0B141E] p-4 shadow-xl lg:col-span-4">
+            {/* LEFT WORKSPACE (60% -> 7 cols) */}
+            <section className="flex flex-col justify-between rounded-3xl border border-slate-200/80 bg-[#F8FAFC] p-6 shadow-sm lg:col-span-7">
               <div>
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
-                      Real-Time Speech-to-Speech Agent
-                    </h2>
-                    <p className="text-[11px] text-cyan-400">Gemini Live Audio &amp; WhatsApp AI</p>
+                    <div className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                      LEFT WORKSPACE (60% of screen) -
+                    </div>
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      THE AI AGENT LIVE INTERACTION FLOW
+                    </div>
                   </div>
                   <select
-                    className="max-w-[155px] rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200"
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm"
                     value={selectedId}
                     onChange={(e) => setSelectedId(e.target.value)}
                   >
                     {leads.map((l) => (
                       <option key={l.id} value={l.id}>
-                        {l.name || l.phone}
+                        {l.name || l.phone} ({l.score_label})
                       </option>
                     ))}
                   </select>
                 </div>
 
-                {/* Animated Multi-Layer Glowing Waveform */}
-                <div className="relative mt-3 overflow-hidden rounded-xl border border-cyan-500/30 bg-[radial-gradient(ellipse_at_center,_rgba(6,182,212,0.16),_#060D15_70%)] p-3">
-                  <svg viewBox="0 0 360 72" className="h-16 w-full">
-                    <defs>
-                      <linearGradient id="waveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                        <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.1" />
-                        <stop offset="50%" stopColor="#22d3ee" stopOpacity="1" />
-                        <stop offset="100%" stopColor="#10b981" stopOpacity="0.1" />
-                      </linearGradient>
-                    </defs>
-                    <line x1="0" y1="36" x2="360" y2="36" stroke="#164e63" strokeWidth="1" strokeDasharray="3 3" />
-                    <path
-                      d="M0,36 Q30,8 60,36 T120,36 T180,36 T240,36 T300,36 T360,36"
-                      fill="none"
-                      stroke="url(#waveGrad)"
-                      strokeWidth="2.5"
-                    />
-                    <path
-                      d="M0,36 Q45,62 90,36 T180,36 T270,36 T360,36"
-                      fill="none"
-                      stroke="#38bdf8"
-                      strokeOpacity="0.55"
-                      strokeWidth="1.8"
-                    />
-                    <path
-                      d="M0,36 Q20,20 40,36 T80,36 T120,36 T160,36 T200,36 T240,36 T280,36 T320,36 T360,36"
-                      fill="none"
-                      stroke="#10b981"
-                      strokeOpacity="0.35"
-                      strokeWidth="1.2"
-                    />
-                  </svg>
-                  <div className="mt-1 text-center text-[10px] font-semibold tracking-widest text-cyan-300/90">
-                    LIVE AUDIO CONVERSATION (BI-DIRECTIONAL PCM)
-                  </div>
-                </div>
-
-                {/* Active Buyer Card */}
-                {activeLead && (
-                  <div className="mt-3 flex items-center justify-between rounded-xl border border-slate-800 bg-[#0F1B28] px-3.5 py-2.5">
-                    <div className="flex items-center gap-2.5">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-500/15 text-cyan-400">
-                        <PhoneCall className="h-4 w-4" />
+                {/* Spatial Flow Area: Orb -> Curved Connectors -> 5 Milestones */}
+                <div className="mt-6 grid items-start gap-4 md:grid-cols-12">
+                  {/* Left: Glowing Orb + Chat */}
+                  <div className="flex flex-col items-center md:col-span-5">
+                    <div className="w-full text-left">
+                      <div className="text-xs font-bold text-slate-800">
+                        Live Speech-to-Speech Voice Agent
                       </div>
-                      <div>
-                        <div className="text-xs font-bold text-white">
-                          {activeLead.name || activeLead.phone}
+                      <div className="text-[11px] text-slate-400">(Gemini Live Audio &amp; Twilio)</div>
+                    </div>
+
+                    {/* Glowing Mint/Teal Waveform Orb */}
+                    <div className="relative mt-5 flex h-44 w-44 items-center justify-center rounded-full bg-gradient-to-br from-emerald-100/80 via-teal-50 to-white shadow-[0_0_45px_rgba(16,185,129,0.28)] ring-4 ring-white">
+                      <div className="flex flex-col items-center text-center">
+                        <div className="flex h-12 items-center gap-1">
+                          {[28, 48, 22, 58, 38, 64, 44, 52, 26, 46, 30].map((h, i) => (
+                            <span
+                              key={i}
+                              className="w-1 rounded-full bg-slate-700/80"
+                              style={{ height: `${h * 0.65}px` }}
+                            />
+                          ))}
                         </div>
-                        <div className="text-[11px] text-slate-400">
-                          {activeLead.phone} • Speaking: Hinglish / English
+                        <div className="mt-2 text-sm font-extrabold text-slate-900">
+                          {activeLead?.name || "Rahul Verma"}
+                        </div>
+                        <div className="text-[10px] font-medium text-slate-500">
+                          Speaking Hinglish/English
                         </div>
                       </div>
+                      {/* Connector Anchor Dot */}
+                      <span className="absolute -right-1.5 top-1/2 hidden h-3 w-3 -translate-y-1/2 rounded-full bg-emerald-500 ring-4 ring-emerald-100 md:block" />
                     </div>
-                    <a
-                      href={`/p/${activeLead.buyer_token}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded-lg bg-cyan-500/10 px-2 py-1 text-[10px] font-semibold text-cyan-300 hover:bg-cyan-500/20"
-                    >
-                      Portal <ExternalLink className="h-3 w-3" />
-                    </a>
-                  </div>
-                )}
 
-                {/* Conversation Stream */}
-                <div className="mt-3 h-48 space-y-2 overflow-y-auto rounded-xl border border-slate-800/80 bg-[#070E17] p-3 text-xs">
-                  {detail?.messages?.length === 0 && (
-                    <div className="flex h-full items-center justify-center text-slate-500">
-                      Type a buyer message below to watch AI qualify live...
-                    </div>
-                  )}
-                  {detail?.messages?.map((m: any) => (
-                    <div
-                      key={m.id}
-                      className={`flex ${m.direction === "outbound" ? "justify-end" : "justify-start"}`}
-                    >
-                      <div
-                        className={`max-w-[85%] rounded-xl px-3 py-2 ${
-                          m.sender === "ai"
-                            ? "border border-cyan-500/30 bg-cyan-950/60 text-cyan-100"
-                            : m.sender === "broker"
-                            ? "border border-indigo-500/30 bg-indigo-950/70 text-indigo-100"
-                            : "border border-slate-700 bg-slate-800/80 text-slate-200"
-                        }`}
-                      >
-                        <div className="mb-0.5 text-[9px] font-bold uppercase tracking-wider opacity-70">
-                          {m.sender === "ai" ? "ConverseAI" : m.sender}
-                        </div>
-                        <div className="whitespace-pre-wrap leading-relaxed">{m.body}</div>
+                    {/* Live Chat Bubbles */}
+                    <div className="mt-5 w-full space-y-2.5">
+                      <div className="max-h-40 space-y-2 overflow-y-auto pr-1 text-[11px]">
+                        {detail?.messages?.slice(-4).map((m: any) => (
+                          <div
+                            key={m.id}
+                            className={`flex ${m.direction === "outbound" ? "justify-end" : "justify-start"}`}
+                          >
+                            <div
+                              className={`max-w-[90%] rounded-2xl px-3 py-2 shadow-sm ${
+                                m.direction === "outbound"
+                                  ? "border border-slate-200 bg-white text-slate-700"
+                                  : "bg-white text-slate-800 ring-1 ring-slate-200"
+                              }`}
+                            >
+                              {m.body}
+                            </div>
+                          </div>
+                        ))}
+                        <div ref={chatEndRef} />
                       </div>
-                    </div>
-                  ))}
-                  <div ref={chatEndRef} />
-                </div>
 
-                {/* Live Chat Input (Simulate Buyer OR Broker Reply) */}
-                <form onSubmit={sendChat} className="mt-2 space-y-1.5">
-                  <div className="flex gap-1.5 text-[10px]">
-                    <button
-                      type="button"
-                      onClick={() => setChatMode("simulate_buyer")}
-                      className={`rounded-md px-2 py-0.5 font-semibold ${
-                        chatMode === "simulate_buyer"
-                          ? "bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40"
-                          : "text-slate-400"
-                      }`}
-                    >
-                      Simulate Buyer Message
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setChatMode("broker")}
-                      className={`rounded-md px-2 py-0.5 font-semibold ${
-                        chatMode === "broker"
-                          ? "bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-500/40"
-                          : "text-slate-400"
-                      }`}
-                    >
-                      Reply as Broker
-                    </button>
-                  </div>
-                  <div className="flex gap-1.5">
-                    <input
-                      className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
-                      placeholder={
-                        chatMode === "simulate_buyer"
-                          ? 'Try: "3 BHK chahiye Noida mein, budget 80L"'
-                          : "Send WhatsApp message as Broker..."
-                      }
-                      value={chatInput}
-                      onChange={(e) => setChatInput(e.target.value)}
-                    />
-                    <button
-                      type="submit"
-                      className="rounded-xl bg-cyan-500 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-400"
-                    >
-                      <Send className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </form>
-
-                {/* Live Action Tracker */}
-                <div className="mt-3 space-y-1.5 rounded-xl border border-slate-800 bg-[#081019] p-3 text-[11px]">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Live Action Tracker (Mid-Call / Chat Execution)
-                  </div>
-                  <div className="flex items-center gap-2 text-emerald-400">
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                    <span>Phone Dedup &amp; Global DND Guard ({activeLead?.dnd ? "DND!" : "Clear"})</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-emerald-400">
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                    <span>
-                      Requirement Extraction (
-                      {activeLead?.budget_lakhs ? `₹${activeLead.budget_lakhs}L` : "Pending"} •{" "}
-                      {activeLead?.preferred_bhk ? `${activeLead.preferred_bhk} BHK` : "?"})
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-emerald-300">
-                    <div className="flex items-center gap-2">
-                      <Clock className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                      <div>
-                        <div className="font-bold">ATOMIC SLOT HOLD</div>
-                        <div className="text-[10px] text-emerald-200/80">
-                          {activeLead?.stage === "VISIT_CONFIRMED"
-                            ? "Slot Locked: Site Visit / Meet Confirmed"
-                            : `3-Way Budget: ${activeLead?.is_stretchable ? "STRETCHABLE" : "IN-BUDGET"}`}
+                      {/* Quick Live Input */}
+                      <form onSubmit={sendChat} className="space-y-1.5">
+                        <div className="flex gap-1.5 text-[10px]">
+                          <button
+                            type="button"
+                            onClick={() => setChatMode("simulate_buyer")}
+                            className={`rounded-md px-2 py-0.5 font-semibold ${
+                              chatMode === "simulate_buyer"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "text-slate-400"
+                            }`}
+                          >
+                            Buyer Input
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setChatMode("broker")}
+                            className={`rounded-md px-2 py-0.5 font-semibold ${
+                              chatMode === "broker"
+                                ? "bg-indigo-100 text-indigo-800"
+                                : "text-slate-400"
+                            }`}
+                          >
+                            Broker Reply
+                          </button>
                         </div>
-                      </div>
-                    </div>
-                    <span className="font-mono text-sm font-extrabold text-emerald-300">
-                      {holdTimerStr}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 text-slate-300">
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                    <span>
-                      Buyer Page &amp; Intent Score: {activeLead?.score_label || "Warm"} (
-                      {activeLead?.score_points || 20} pts)
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Bottom Controls */}
-              <div className="mt-3 grid grid-cols-2 gap-2 pt-2">
-                {activeLead?.ai_paused ? (
-                  <button
-                    onClick={() => toggleAi(false)}
-                    className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 py-2.5 text-xs font-bold text-emerald-300"
-                  >
-                    <PlayCircle className="h-4 w-4" /> RESUME AI
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => toggleAi(true)}
-                    className="flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 py-2.5 text-xs font-bold text-amber-300"
-                  >
-                    <PauseCircle className="h-4 w-4" /> PAUSE AI / HANDOFF
-                  </button>
-                )}
-                {selectedId && (
-                  <VoiceAgentWidget
-                    leadId={selectedId}
-                    compact
-                    onQualified={() => {
-                      showToast("Voice AI saved qualification!");
-                      loadDetail(selectedId);
-                      refresh();
-                    }}
-                  />
-                )}
-              </div>
-            </section>
-
-            {/* COLUMN 2: LIVE PIPELINE QUEUE & 11 BUILT-IN AI TOOLS */}
-            <section className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-[#0B141E] p-4 shadow-xl lg:col-span-4">
-              <div className="space-y-4">
-                <div>
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
-                    Live Pipeline Queue &amp; 11 Built-In AI Tools
-                  </h2>
-                </div>
-
-                {/* Live Site Visit / Pipeline Monitor */}
-                <div className="rounded-xl border border-cyan-500/20 bg-[#0F1B28] p-3.5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <CalendarCheck className="h-4 w-4 text-cyan-400" />
-                      <div>
-                        <div className="text-[10px] font-bold uppercase text-cyan-300">
-                          ACTIVE STAGE: {activeLead?.stage || "NEW_LEAD"}
+                        <div className="flex gap-1.5">
+                          <input
+                            className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs focus:border-emerald-500 focus:outline-none"
+                            placeholder='e.g. "3 BHK in Noida, 85L"'
+                            value={chatInput}
+                            onChange={(e) => setChatInput(e.target.value)}
+                          />
+                          <button
+                            type="submit"
+                            className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+                          >
+                            <Send className="h-3.5 w-3.5" />
+                          </button>
                         </div>
-                        <div className="text-xs font-semibold text-white">
-                          {overview?.upcoming_visits?.[0]
-                            ? `Next Visit: ${overview.upcoming_visits[0].lead_name || overview.upcoming_visits[0].lead_phone}`
-                            : "No Pending Site Visit"}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-[10px] text-slate-400">Intent</div>
-                      <div className="text-sm font-extrabold text-emerald-400">
-                        {activeLead?.score_label || "Warm"}
-                      </div>
+                      </form>
                     </div>
                   </div>
 
-                  {/* Interactive Pipeline Timeline */}
-                  <div className="mt-3 grid grid-cols-4 gap-1.5 text-center text-[10px]">
-                    {[
-                      { label: "Lead In", step: 0 },
-                      { label: "Qualified", step: 1 },
-                      { label: "Buyer Page", step: 2 },
-                      { label: "Visit Booked", step: 3 },
-                    ].map((s) => {
-                      const active = stageIdx >= s.step;
-                      return (
-                        <div
-                          key={s.label}
-                          className={`rounded-lg border px-1.5 py-1.5 font-semibold ${
-                            active
-                              ? "border-cyan-400/50 bg-cyan-500/15 text-cyan-200"
-                              : "border-slate-800 bg-slate-900/60 text-slate-500"
-                          }`}
-                        >
-                          {s.label}
-                        </div>
-                      );
-                    })}
+                  {/* Curved SVG Branch Lines */}
+                  <div className="hidden h-full items-center pt-16 md:col-span-1 md:flex">
+                    <svg viewBox="0 0 60 360" className="h-80 w-full overflow-visible">
+                      <path d="M0,130 C25,130 25,25 60,25" fill="none" stroke="#10b981" strokeWidth="1.5" />
+                      <path d="M0,130 C25,130 25,100 60,100" fill="none" stroke="#f59e0b" strokeWidth="1.5" />
+                      <path d="M0,130 C25,130 25,175 60,175" fill="none" stroke="#eab308" strokeWidth="1.5" />
+                      <path d="M0,130 C25,130 25,255 60,255" fill="none" stroke="#3b82f6" strokeWidth="1.5" />
+                      <path d="M0,130 C25,130 25,330 60,330" fill="none" stroke="#a855f7" strokeWidth="1.5" />
+                    </svg>
                   </div>
-                </div>
 
-                {/* Always-On Guardrail Gate */}
-                <div className="rounded-xl border border-rose-500/30 bg-rose-950/20 p-3.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-rose-300">
-                      Always-On Guardrail Gate (DND &amp; Cap)
-                    </span>
-                    <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                      {activeLead?.dnd ? "DND BLOCKED" : "STATUS: SAFE"}
-                    </span>
-                  </div>
-                  <div className="mt-1.5 flex items-center gap-2 text-xs text-slate-300">
-                    <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                    <span>
-                      Reschedules: {activeLead?.reschedule_count || 0}/2 • Phone Dedup Active • IST Hours Guard
-                    </span>
-                  </div>
-                </div>
+                  {/* Right: 5 Autonomous Live Milestones */}
+                  <div className="space-y-3 md:col-span-6">
+                    <div className="text-xs font-bold text-slate-800">Autonomous Live Milestones</div>
 
-                {/* 11 Built-In AI Agent Tools */}
-                <div>
-                  <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    11 Built-In AI Agent Tools
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 text-[10px]">
-                    {[
-                      { title: "3-Way Budget Check", sub: "In / Stretch / Out", icon: Sparkles },
-                      { title: "Atomic Slot Lock", sub: "Double-Book Guard", icon: Lock },
-                      { title: "Google Meet + .ics", sub: "Virtual + In-Person", icon: Video },
-                      { title: "Reschedule Cap", sub: "Max 2 Attempts", icon: RefreshCw },
-                      { title: "Phone Deduplication", sub: "+91 Normalized", icon: Users },
-                      { title: "EMI & RERA Q&A", sub: "Gemini 3.5 Flash", icon: Building2 },
-                      { title: "Click Intent Score", sub: "Hot / Warm / Cold", icon: Activity },
-                      { title: "Global DND Guard", sub: "Instant Opt-Out", icon: AlertTriangle },
-                      { title: "Broker Handoff", sub: "Working-Hours Queue", icon: UserCheck },
-                      { title: "No-Show Recovery", sub: "1h Auto Rebook", icon: Clock },
-                      { title: "Soft Nurture Drip", sub: "Not-Ready Loop", icon: Layers },
-                    ].map((tool) => {
-                      const Icon = tool.icon;
-                      return (
-                        <div
-                          key={tool.title}
-                          className="rounded-xl border border-slate-800 bg-[#0E1824] p-2.5 transition hover:border-cyan-500/40"
-                        >
-                          <Icon className="h-3.5 w-3.5 text-cyan-400" />
-                          <div className="mt-1 font-bold text-slate-200">{tool.title}</div>
-                          <div className="text-[9px] text-slate-500">{tool.sub}</div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              {/* Broker Voice / Quick Command Bar */}
-              <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-3">
-                <div className="flex items-center justify-between text-[10px] font-bold uppercase text-emerald-300">
-                  <span>Broker Quick Command Bar</span>
-                  <button
-                    onClick={() => runQuickCommand("Run reminder sweep")}
-                    className="underline hover:text-white"
-                  >
-                    Run Sweep Now
-                  </button>
-                </div>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    runQuickCommand();
-                  }}
-                  className="mt-2 flex gap-1.5"
-                >
-                  <input
-                    className="flex-1 rounded-lg border border-emerald-500/30 bg-[#071118] px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none"
-                    placeholder='e.g. "Budget 95L, 3 BHK Sector 150"'
-                    value={quickCmd}
-                    onChange={(e) => setQuickCmd(e.target.value)}
-                  />
-                  <button
-                    type="submit"
-                    className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950"
-                  >
-                    Execute
-                  </button>
-                </form>
-              </div>
-            </section>
-
-            {/* COLUMN 3: 24/7 AUTONOMOUS BACKGROUND AUTOMATIONS & LIVE TELEMETRY */}
-            <section className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-[#0B141E] p-4 shadow-xl lg:col-span-4">
-              <div>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
-                      24/7 Autonomous Background Automations
-                    </h2>
-                    <p className="text-[11px] text-slate-400">Rich live activity stream &amp; toggles</p>
-                  </div>
-                  <button
-                    onClick={runAutomationsNow}
-                    className="inline-flex items-center gap-1 rounded-lg bg-cyan-500/15 px-2.5 py-1.5 text-[11px] font-bold text-cyan-300 ring-1 ring-cyan-500/30 hover:bg-cyan-500/25"
-                  >
-                    <Zap className="h-3 w-3" /> Sweep
-                  </button>
-                </div>
-
-                {/* Live Activity Stream with Timeline Connector */}
-                <div className="relative mt-3 max-h-[360px] space-y-3 overflow-y-auto pl-4 pr-1">
-                  <div className="absolute bottom-2 left-[19px] top-2 w-px bg-slate-800" />
-                  {aiActions.length === 0 && (
-                    <div className="rounded-xl border border-slate-800 bg-[#0F1B28] p-4 text-xs text-slate-400">
-                      Click &quot;Sweep&quot; or simulate a buyer message to watch live autonomous actions.
-                    </div>
-                  )}
-                  {aiActions.map((a, idx) => (
-                    <div key={idx} className="relative flex gap-3">
-                      <span className="relative z-10 mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-cyan-400/50 bg-[#091522]">
-                        <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
+                    {/* Milestone 1: 3-Way Match */}
+                    <div className="relative rounded-2xl border border-emerald-200 bg-white p-3 shadow-sm">
+                      <span className="-mt-5 mb-1 inline-block rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                        3-Way Match
                       </span>
-                      <div className="flex-1 rounded-xl border border-slate-800 bg-[#0F1B28] p-3 text-xs">
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-cyan-300">{a.action}</span>
-                          <span className="text-[10px] text-slate-500">
-                            {new Date(a.timestamp).toLocaleTimeString()}
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-extrabold text-slate-900">
+                            {activeLead?.stage === "OUT_OF_BUDGET"
+                              ? "OUT-OF-BUDGET"
+                              : activeLead?.is_stretchable
+                              ? "STRETCHABLE MATCH"
+                              : `IN-BUDGET: ₹${activeLead?.budget_lakhs || 85}L`}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {activeLead?.preferred_bhk || 3} BHK • {activeLead?.preferred_locality || "Sector 150 Noida"}
+                          </div>
+                        </div>
+                        <img
+                          src="https://placehold.co/64x48/e2e8f0/334155?text=Plan"
+                          alt="Unit"
+                          className="h-11 w-14 rounded-lg border border-slate-200 object-cover"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Milestone 2: Intent Score */}
+                    <div className="rounded-2xl border border-amber-200 bg-white p-3 shadow-sm">
+                      <span className="mb-1 inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+                        Intent Score
+                      </span>
+                      <div className="text-xs font-extrabold text-slate-900">
+                        {activeLead?.score_label?.toUpperCase() || "HOT"} ({activeLead?.score_points || 85}/100)
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {detail?.events?.length || 0} portal clicks • Live engagement tracked
+                      </div>
+                    </div>
+
+                    {/* Milestone 3: Atomic Slot Hold */}
+                    <div className="rounded-2xl border border-yellow-200 bg-white p-3 shadow-sm">
+                      <span className="mb-1 inline-block rounded-full bg-yellow-100 px-2.5 py-0.5 text-[10px] font-bold text-yellow-800">
+                        Atomic Slot Hold
+                      </span>
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
+                          <Lock className="h-3.5 w-3.5 text-slate-600" />
+                          <span>
+                            {activeVisit ? "Slot Locked (DB)" : "Ready to Lock Slot"}
                           </span>
                         </div>
-                        <div className="mt-1 text-slate-300">{a.detail}</div>
+                        <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-slate-700">
+                          <span>{holdTimerStr}</span>
+                          <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                        </div>
                       </div>
                     </div>
-                  ))}
-                </div>
 
-                {/* Autonomous Skill Toggles */}
-                <div className="mt-4 space-y-1.5">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Active Automation Rules
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {[
-                      { key: "auto_qualify_whatsapp", label: "WhatsApp Auto-Qualify" },
-                      { key: "visit_reminders_24h_2h", label: "24h & 2h Reminders" },
-                      { key: "voice_fallback_on_no_reply", label: "Voice Fallback" },
-                      { key: "no_show_recovery", label: "No-Show Recovery" },
-                    ].map((item) => (
-                      <button
-                        key={item.key}
-                        onClick={() => toggleAutomation(item.key)}
-                        className={`flex items-center justify-between rounded-lg border px-2.5 py-2 text-[10px] font-semibold transition ${
-                          automations[item.key]
-                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-                            : "border-slate-800 bg-slate-900 text-slate-500"
-                        }`}
-                      >
-                        <span>{item.label}</span>
-                        <span>{automations[item.key] ? "ON" : "OFF"}</span>
-                      </button>
-                    ))}
+                    {/* Milestone 4: Buyer Portal */}
+                    <div className="rounded-2xl border border-blue-200 bg-white p-3 shadow-sm">
+                      <span className="mb-1 inline-block rounded-full bg-blue-100 px-2.5 py-0.5 text-[10px] font-bold text-blue-800">
+                        Buyer Portal
+                      </span>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-700">
+                        <span className="truncate font-medium">
+                          Link /p/{activeLead?.buyer_token || "demo"} generated &amp; sent
+                        </span>
+                        {activeLead?.buyer_token && (
+                          <a
+                            href={`/p/${activeLead.buyer_token}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="shrink-0 font-bold text-blue-600 hover:underline"
+                          >
+                            Open →
+                          </a>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Milestone 5: Slot Booking */}
+                    <div className="rounded-2xl border border-purple-200 bg-white p-3 shadow-sm">
+                      <span className="mb-1 inline-block rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-bold text-purple-800">
+                        Slot Booking
+                      </span>
+                      <div className="text-xs font-extrabold text-slate-900">
+                        {activeVisit
+                          ? `Site Visit: ${new Date(activeVisit.slot_start).toLocaleDateString()} ${new Date(activeVisit.slot_start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                          : "No Visit Booked Yet"}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {activeVisit?.visit_type === "google_meet"
+                          ? "Online Google Meet & .ics invite ready"
+                          : "In-Person Map Pin & .ics invite ready"}
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
 
-              {/* Bottom Telemetry Sparkline & Bar Charts */}
-              <div className="mt-4 grid grid-cols-3 gap-2 border-t border-slate-800 pt-3 text-[10px]">
-                <div className="rounded-xl bg-[#081019] p-2.5">
-                  <svg viewBox="0 0 80 24" className="h-5 w-full">
-                    <polyline
-                      fill="none"
-                      stroke="#22d3ee"
-                      strokeWidth="2"
-                      points="0,18 15,12 30,16 45,6 60,11 80,4"
-                    />
-                  </svg>
-                  <div className="mt-1 font-bold text-cyan-400">API Latency: 110ms</div>
-                </div>
-                <div className="rounded-xl bg-[#081019] p-2.5">
-                  <svg viewBox="0 0 80 24" className="h-5 w-full">
-                    <polyline
-                      fill="none"
-                      stroke="#10b981"
-                      strokeWidth="2"
-                      points="0,20 18,15 35,17 52,8 68,10 80,5"
-                    />
-                  </svg>
-                  <div className="mt-1 font-bold text-emerald-400">DB Transactional</div>
-                </div>
-                <div className="rounded-xl bg-[#081019] p-2.5">
-                  <div className="flex h-5 items-end gap-1">
-                    {[40, 65, 50, 85, 70, 95, 60, 80].map((h, i) => (
-                      <div
-                        key={i}
-                        className="flex-1 rounded-t bg-cyan-400/75"
-                        style={{ height: `${h}%` }}
+              {/* Bottom Left Workspace Controls */}
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-4">
+                <div className="flex-1">
+                  <div className="mb-1.5 text-xs font-bold text-slate-700">Broker Voice Mode Controller</div>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      runQuickCommand();
+                    }}
+                    className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 shadow-sm"
+                  >
+                    {selectedId && (
+                      <VoiceAgentWidget
+                        leadId={selectedId}
+                        compact
+                        onQualified={() => {
+                          showToast("Voice AI saved qualification!");
+                          loadDetail(selectedId);
+                          refresh();
+                        }}
                       />
-                    ))}
+                    )}
+                    <input
+                      className="flex-1 text-xs text-slate-700 placeholder-slate-400 focus:outline-none"
+                      placeholder='Broker Command: "Budget 95L, 3 BHK Noida" or "Run sweep"...'
+                      value={quickCmd}
+                      onChange={(e) => setQuickCmd(e.target.value)}
+                    />
+                  </form>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <button
+                    onClick={() => toggleAi(!activeLead?.ai_paused)}
+                    className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[11px] font-bold text-slate-700 shadow-sm"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <PauseCircle className="h-3.5 w-3.5" /> PAUSE AI / BROKER TAKEOVER
+                    </span>
+                    <span
+                      className={`h-4 w-7 rounded-full p-0.5 transition ${
+                        activeLead?.ai_paused ? "bg-amber-500" : "bg-slate-200"
+                      }`}
+                    >
+                      <span
+                        className={`block h-3 w-3 rounded-full bg-white transition ${
+                          activeLead?.ai_paused ? "translate-x-3" : ""
+                        }`}
+                      />
+                    </span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setMonitorAudio(!monitorAudio);
+                      triggerVoiceCall();
+                    }}
+                    className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[11px] font-bold text-slate-700 shadow-sm"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Volume2 className="h-3.5 w-3.5" /> MONITOR LIVE AUDIO (CALL)
+                    </span>
+                    <span
+                      className={`h-4 w-7 rounded-full p-0.5 transition ${
+                        monitorAudio ? "bg-emerald-500" : "bg-slate-200"
+                      }`}
+                    >
+                      <span
+                        className={`block h-3 w-3 rounded-full bg-white transition ${
+                          monitorAudio ? "translate-x-3" : ""
+                        }`}
+                      />
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            {/* RIGHT WORKSPACE (40% -> 5 cols) */}
+            <section className="flex flex-col justify-between rounded-3xl border border-slate-200/80 bg-[#F8FAFC] p-6 shadow-sm lg:col-span-5">
+              <div>
+                <div className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                  RIGHT WORKSPACE (40% of screen) -
+                </div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  AUTONOMOUS SYSTEM OPERATIONS &amp; 11 BUILT-IN TOOLS
+                </div>
+
+                {/* 11 Built-In AI Real Estate Capabilities */}
+                <div className="mt-5">
+                  <div className="mb-2.5 text-xs font-bold text-slate-800">
+                    11 Built-In AI Real Estate Capabilities
                   </div>
-                  <div className="mt-1 flex items-center justify-between font-bold text-indigo-300">
-                    <span>Call Volume</span>
-                    <button onClick={triggerVoiceCall} className="underline hover:text-white">
-                      Test
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { label: "Voice AI (Live)", icon: Mic },
+                      { label: "WhatsApp AI (24/7)", icon: MessageSquare },
+                      { label: "3-Way Budget Check", icon: Sparkles },
+                      { label: "Buyer Portal (/p/)", icon: ExternalLink },
+                      { label: "Intent Scoring", icon: Activity },
+                      { label: "Atomic Slot Booking", icon: CalendarCheck },
+                      { label: "worker.py Automations", icon: Zap },
+                      { label: "Reschedule Cap (Max 2)", icon: RefreshCw },
+                      { label: "DND & Dedup Guard", icon: ShieldCheck },
+                      { label: "Callback Queue", icon: PhoneCall },
+                      { label: "1-Click Takeover", icon: UserCheck },
+                    ].map((cap) => {
+                      const Icon = cap.icon;
+                      return (
+                        <div
+                          key={cap.label}
+                          className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[10px] font-semibold text-slate-700 shadow-sm"
+                        >
+                          <Icon className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                          <span className="truncate">{cap.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 24/7 Autonomous Background Feed */}
+                <div className="mt-6">
+                  <div className="mb-2.5 flex items-center justify-between">
+                    <div className="text-xs font-bold text-slate-800">
+                      24/7 Autonomous Background Feed (worker.py)
+                    </div>
+                    <button
+                      onClick={runAutomationsNow}
+                      className="rounded-lg bg-emerald-50 px-2.5 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100"
+                    >
+                      Run Sweep
                     </button>
+                  </div>
+
+                  <div className="max-h-[340px] space-y-2.5 overflow-y-auto pr-1">
+                    {aiActions.slice(0, 6).map((a, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm"
+                      >
+                        <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                          <Bot className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-xs font-bold text-slate-900">
+                              {a.action}
+                            </span>
+                            <span className="shrink-0 text-[10px] text-slate-400">
+                              {new Date(a.timestamp).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-500">{a.detail}</div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -978,13 +872,13 @@ export default function BrokerDashboardPage() {
 
         {/* LEADS VIEW */}
         {view === "leads" && (
-          <div className="rounded-2xl border border-slate-800 bg-[#0B141E] p-6">
+          <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-lg font-bold text-white">All Leads ({filteredLeads.length})</h2>
+              <h2 className="text-lg font-bold text-slate-900">All Leads ({filteredLeads.length})</h2>
               <div className="relative">
-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+                <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                 <input
-                  className="rounded-xl border border-slate-700 bg-slate-900 py-2 pl-9 pr-3 text-xs text-white"
+                  className="rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs"
                   placeholder="Search name or phone..."
                   value={leadSearch}
                   onChange={(e) => setLeadSearch(e.target.value)}
@@ -994,7 +888,7 @@ export default function BrokerDashboardPage() {
             <div className="mt-4 overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b border-slate-800 text-xs text-slate-400">
+                  <tr className="border-b border-slate-200 text-xs text-slate-500">
                     <th className="py-2.5">Lead</th>
                     <th className="py-2.5">Stage</th>
                     <th className="py-2.5">Budget / BHK</th>
@@ -1002,23 +896,23 @@ export default function BrokerDashboardPage() {
                     <th className="py-2.5">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/70">
+                <tbody className="divide-y divide-slate-100">
                   {filteredLeads.map((l) => (
-                    <tr key={l.id} className="hover:bg-slate-900/50">
+                    <tr key={l.id} className="hover:bg-slate-50">
                       <td className="py-3">
-                        <div className="font-bold text-white">{l.name || "Unknown"}</div>
-                        <div className="text-xs text-slate-400">{l.phone} • {l.source}</div>
+                        <div className="font-bold text-slate-900">{l.name || "Unknown"}</div>
+                        <div className="text-xs text-slate-500">{l.phone} • {l.source}</div>
                       </td>
                       <td className="py-3">
-                        <span className="rounded-lg bg-cyan-500/10 px-2.5 py-1 text-xs font-semibold text-cyan-300">
+                        <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
                           {l.stage}
                         </span>
                       </td>
-                      <td className="py-3 text-xs text-slate-300">
+                      <td className="py-3 text-xs text-slate-700">
                         {l.budget_lakhs ? `₹${l.budget_lakhs}L` : "N/A"} •{" "}
                         {l.preferred_bhk ? `${l.preferred_bhk} BHK` : "N/A"}
                       </td>
-                      <td className="py-3 text-xs font-bold text-emerald-400">
+                      <td className="py-3 text-xs font-bold text-emerald-700">
                         {l.score_label} ({l.score_points})
                       </td>
                       <td className="py-3">
@@ -1026,17 +920,17 @@ export default function BrokerDashboardPage() {
                           <button
                             onClick={() => {
                               setSelectedId(l.id);
-                              setView("command");
+                              setView("spatial");
                             }}
-                            className="rounded-lg bg-cyan-500/15 px-2.5 py-1 text-xs font-semibold text-cyan-300"
+                            className="rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700"
                           >
-                            Open in Agent
+                            Open in Spatial Hub
                           </button>
                           <a
                             href={`/p/${l.buyer_token}`}
                             target="_blank"
                             rel="noreferrer"
-                            className="rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-200"
+                            className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700"
                           >
                             Buyer Page
                           </a>
@@ -1053,21 +947,18 @@ export default function BrokerDashboardPage() {
         {/* VISITS VIEW */}
         {view === "visits" && (
           <div className="grid gap-6 md:grid-cols-2">
-            <div className="rounded-2xl border border-slate-800 bg-[#0B141E] p-6">
-              <h2 className="font-bold text-white">Upcoming Site Visits &amp; Google Meets</h2>
+            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+              <h2 className="font-bold text-slate-900">Upcoming Site Visits &amp; Google Meets</h2>
               <div className="mt-4 space-y-3">
-                {overview?.upcoming_visits?.length === 0 && (
-                  <p className="text-sm text-slate-500">No upcoming visits scheduled.</p>
-                )}
                 {overview?.upcoming_visits?.map((v: any) => (
-                  <div key={v.id} className="rounded-xl border border-slate-800 bg-[#0F1B28] p-4">
+                  <div key={v.id} className="rounded-2xl border border-slate-200 p-4">
                     <div className="flex items-center justify-between">
-                      <span className="font-bold text-white">{v.lead_name || v.lead_phone}</span>
-                      <span className="rounded-full bg-cyan-500/15 px-2.5 py-0.5 text-xs font-semibold text-cyan-300">
+                      <span className="font-bold text-slate-900">{v.lead_name || v.lead_phone}</span>
+                      <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
                         {v.visit_type === "google_meet" ? "Google Meet" : "In-Person"}
                       </span>
                     </div>
-                    <div className="mt-1 text-xs text-slate-400">
+                    <div className="mt-1 text-xs text-slate-500">
                       {new Date(v.slot_start).toLocaleString()} • {v.lead_phone}
                     </div>
                     <div className="mt-3 flex gap-2">
@@ -1079,7 +970,7 @@ export default function BrokerDashboardPage() {
                       </button>
                       <button
                         onClick={() => updateVisitStatus(v.id, "no_show")}
-                        className="inline-flex items-center gap-1 rounded-lg bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-300"
+                        className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700"
                       >
                         <XCircle className="h-3.5 w-3.5" /> No-Show
                       </button>
@@ -1089,16 +980,13 @@ export default function BrokerDashboardPage() {
               </div>
             </div>
 
-            <div className="rounded-2xl border border-slate-800 bg-[#0B141E] p-6">
-              <h2 className="font-bold text-white">Pending Broker Callbacks</h2>
+            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+              <h2 className="font-bold text-slate-900">Pending Broker Callbacks</h2>
               <div className="mt-4 space-y-3">
-                {overview?.pending_callbacks?.length === 0 && (
-                  <p className="text-sm text-slate-500">No pending callbacks.</p>
-                )}
                 {overview?.pending_callbacks?.map((c: any) => (
-                  <div key={c.id} className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-4">
-                    <div className="font-bold text-white">{c.lead_name || c.lead_phone}</div>
-                    <div className="mt-1 text-xs text-slate-300">
+                  <div key={c.id} className="rounded-2xl border border-amber-200 bg-amber-50/50 p-4">
+                    <div className="font-bold text-slate-900">{c.lead_name || c.lead_phone}</div>
+                    <div className="mt-1 text-xs text-slate-600">
                       Reason: {c.reason} • {new Date(c.scheduled_for).toLocaleString()}
                     </div>
                   </div>
@@ -1112,32 +1000,32 @@ export default function BrokerDashboardPage() {
         {view === "inventory" && (
           <div className="grid gap-6 lg:grid-cols-12">
             <div className="space-y-6 lg:col-span-4">
-              <form onSubmit={createProject} className="rounded-2xl border border-slate-800 bg-[#0B141E] p-5">
-                <h2 className="flex items-center gap-2 font-bold text-white">
-                  <Plus className="h-4 w-4 text-cyan-400" /> Add Project
+              <form onSubmit={createProject} className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+                <h2 className="flex items-center gap-2 font-bold text-slate-900">
+                  <Plus className="h-4 w-4 text-emerald-600" /> Add Project
                 </h2>
                 <div className="mt-3 space-y-2.5 text-sm">
                   <input
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
                     placeholder="Project Name"
                     value={newProjName}
                     onChange={(e) => setNewProjName(e.target.value)}
                   />
                   <input
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
                     placeholder="Locality"
                     value={newProjLoc}
                     onChange={(e) => setNewProjLoc(e.target.value)}
                   />
                   <div className="grid grid-cols-2 gap-2">
                     <input
-                      className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                      className="rounded-xl border border-slate-200 px-3 py-2"
                       placeholder="Min (L)"
                       value={newProjMin}
                       onChange={(e) => setNewProjMin(e.target.value)}
                     />
                     <input
-                      className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                      className="rounded-xl border border-slate-200 px-3 py-2"
                       placeholder="Max (L)"
                       value={newProjMax}
                       onChange={(e) => setNewProjMax(e.target.value)}
@@ -1145,20 +1033,20 @@ export default function BrokerDashboardPage() {
                   </div>
                   <button
                     type="submit"
-                    className="w-full rounded-xl bg-cyan-500 py-2.5 font-bold text-slate-950"
+                    className="w-full rounded-xl bg-emerald-600 py-2.5 font-semibold text-white"
                   >
                     Save Project
                   </button>
                 </div>
               </form>
 
-              <form onSubmit={createUnit} className="rounded-2xl border border-slate-800 bg-[#0B141E] p-5">
-                <h2 className="flex items-center gap-2 font-bold text-white">
-                  <Plus className="h-4 w-4 text-emerald-400" /> Add Unit
+              <form onSubmit={createUnit} className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+                <h2 className="flex items-center gap-2 font-bold text-slate-900">
+                  <Plus className="h-4 w-4 text-indigo-600" /> Add Unit
                 </h2>
                 <div className="mt-3 space-y-2.5 text-sm">
                   <select
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
                     value={unitProjectId}
                     onChange={(e) => setUnitProjectId(e.target.value)}
                   >
@@ -1167,14 +1055,14 @@ export default function BrokerDashboardPage() {
                     ))}
                   </select>
                   <input
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
                     placeholder="Unit Title"
                     value={unitTitle}
                     onChange={(e) => setUnitTitle(e.target.value)}
                   />
                   <div className="grid grid-cols-2 gap-2">
                     <select
-                      className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                      className="rounded-xl border border-slate-200 px-3 py-2"
                       value={unitType}
                       onChange={(e) => setUnitType(e.target.value)}
                     >
@@ -1184,7 +1072,7 @@ export default function BrokerDashboardPage() {
                       <option>Commercial</option>
                     </select>
                     <input
-                      className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                      className="rounded-xl border border-slate-200 px-3 py-2"
                       placeholder="BHK"
                       value={unitBhk}
                       onChange={(e) => setUnitBhk(e.target.value)}
@@ -1192,27 +1080,27 @@ export default function BrokerDashboardPage() {
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <input
-                      className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                      className="rounded-xl border border-slate-200 px-3 py-2"
                       placeholder="Sq.ft"
                       value={unitArea}
                       onChange={(e) => setUnitArea(e.target.value)}
                     />
                     <input
-                      className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                      className="rounded-xl border border-slate-200 px-3 py-2"
                       placeholder="Price (L)"
                       value={unitPrice}
                       onChange={(e) => setUnitPrice(e.target.value)}
                     />
                   </div>
                   <input
-                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2"
                     placeholder="Facing"
                     value={unitFacing}
                     onChange={(e) => setUnitFacing(e.target.value)}
                   />
                   <button
                     type="submit"
-                    className="w-full rounded-xl bg-emerald-500 py-2.5 font-bold text-slate-950"
+                    className="w-full rounded-xl bg-slate-900 py-2.5 font-semibold text-white"
                   >
                     Add Unit
                   </button>
@@ -1220,18 +1108,18 @@ export default function BrokerDashboardPage() {
               </form>
             </div>
 
-            <div className="space-y-4 rounded-2xl border border-slate-800 bg-[#0B141E] p-5 lg:col-span-8">
-              <h2 className="font-bold text-white">
+            <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-8">
+              <h2 className="font-bold text-slate-900">
                 Projects ({inventory.projects.length}) &amp; Units ({inventory.units.length})
               </h2>
               <div className="grid gap-3 sm:grid-cols-2">
                 {inventory.units.map((u) => (
-                  <div key={u.id} className="rounded-xl border border-slate-800 bg-[#0F1B28] p-4">
-                    <div className="text-xs font-semibold text-cyan-400">
+                  <div key={u.id} className="rounded-2xl border border-slate-200 p-4">
+                    <div className="text-xs font-semibold text-emerald-600">
                       {u.property_type} • {u.bhk} BHK • {u.facing}
                     </div>
-                    <div className="mt-0.5 font-bold text-white">{u.title}</div>
-                    <div className="mt-1 text-sm font-bold text-emerald-400">
+                    <div className="mt-0.5 font-bold text-slate-900">{u.title}</div>
+                    <div className="mt-1 text-sm font-bold text-slate-800">
                       ₹{u.price_lakhs} Lakhs • {u.carpet_area_sqft} sq.ft
                     </div>
                   </div>
