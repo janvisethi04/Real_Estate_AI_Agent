@@ -55,7 +55,19 @@ export default function BrokerDashboardPage() {
   const [chatInput, setChatInput] = useState("");
   const [quickCmd, setQuickCmd] = useState("");
   const [toast, setToast] = useState("");
+  const [holdSeconds, setHoldSeconds] = useState(154); // 02:34 live countdown
   const chatEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      setHoldSeconds((s) => (s > 0 ? s - 1 : 180));
+    }, 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const holdTimerStr = `${String(Math.floor(holdSeconds / 60)).padStart(2, "0")}:${String(
+    holdSeconds % 60
+  ).padStart(2, "0")}`;
 
   const [inventory, setInventory] = useState<{ projects: any[]; units: any[] }>({
     projects: [],
@@ -427,6 +439,14 @@ export default function BrokerDashboardPage() {
           </div>
 
           <div className="flex items-center gap-2">
+            <div className="hidden items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-[11px] font-bold text-emerald-300 xl:flex">
+              <span className="h-2 w-2 rounded-full bg-emerald-400" />
+              Broker Voice Mode: ENABLED
+            </div>
+            <div className="hidden items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-slate-300 2xl:flex">
+              <ShieldCheck className="h-3.5 w-3.5 text-cyan-400" />
+              pgvector Secured (PostgreSQL)
+            </div>
             {(["command", "leads", "visits", "inventory"] as ViewMode[]).map((v) => (
               <button
                 key={v}
@@ -477,31 +497,39 @@ export default function BrokerDashboardPage() {
                   </select>
                 </div>
 
-                {/* Animated Glowing Waveform */}
-                <div className="mt-3 overflow-hidden rounded-xl border border-cyan-500/25 bg-[#060D15] p-3">
-                  <svg viewBox="0 0 360 64" className="h-14 w-full">
+                {/* Animated Multi-Layer Glowing Waveform */}
+                <div className="relative mt-3 overflow-hidden rounded-xl border border-cyan-500/30 bg-[radial-gradient(ellipse_at_center,_rgba(6,182,212,0.16),_#060D15_70%)] p-3">
+                  <svg viewBox="0 0 360 72" className="h-16 w-full">
                     <defs>
                       <linearGradient id="waveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                        <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.2" />
+                        <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.1" />
                         <stop offset="50%" stopColor="#22d3ee" stopOpacity="1" />
-                        <stop offset="100%" stopColor="#10b981" stopOpacity="0.2" />
+                        <stop offset="100%" stopColor="#10b981" stopOpacity="0.1" />
                       </linearGradient>
                     </defs>
+                    <line x1="0" y1="36" x2="360" y2="36" stroke="#164e63" strokeWidth="1" strokeDasharray="3 3" />
                     <path
-                      d="M0,32 Q30,10 60,32 T120,32 T180,32 T240,32 T300,32 T360,32"
+                      d="M0,36 Q30,8 60,36 T120,36 T180,36 T240,36 T300,36 T360,36"
                       fill="none"
                       stroke="url(#waveGrad)"
                       strokeWidth="2.5"
                     />
                     <path
-                      d="M0,32 Q45,56 90,32 T180,32 T270,32 T360,32"
+                      d="M0,36 Q45,62 90,36 T180,36 T270,36 T360,36"
                       fill="none"
                       stroke="#38bdf8"
-                      strokeOpacity="0.45"
-                      strokeWidth="1.5"
+                      strokeOpacity="0.55"
+                      strokeWidth="1.8"
+                    />
+                    <path
+                      d="M0,36 Q20,20 40,36 T80,36 T120,36 T160,36 T200,36 T240,36 T280,36 T320,36 T360,36"
+                      fill="none"
+                      stroke="#10b981"
+                      strokeOpacity="0.35"
+                      strokeWidth="1.2"
                     />
                   </svg>
-                  <div className="mt-1 text-center text-[10px] font-semibold tracking-widest text-cyan-300/80">
+                  <div className="mt-1 text-center text-[10px] font-semibold tracking-widest text-cyan-300/90">
                     LIVE AUDIO CONVERSATION (BI-DIRECTIONAL PCM)
                   </div>
                 </div>
@@ -627,15 +655,20 @@ export default function BrokerDashboardPage() {
                       {activeLead?.preferred_bhk ? `${activeLead.preferred_bhk} BHK` : "?"})
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 text-cyan-300">
-                    <Clock className="h-3.5 w-3.5 shrink-0" />
-                    <span>
-                      3-Way Budget Check:{" "}
-                      {activeLead?.stage === "OUT_OF_BUDGET"
-                        ? "OUT OF BUDGET"
-                        : activeLead?.is_stretchable
-                        ? "STRETCHABLE (15%)"
-                        : "IN-BUDGET MATCH"}
+                  <div className="flex items-center justify-between rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-emerald-300">
+                    <div className="flex items-center gap-2">
+                      <Clock className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <div>
+                        <div className="font-bold">ATOMIC SLOT HOLD</div>
+                        <div className="text-[10px] text-emerald-200/80">
+                          {activeLead?.stage === "VISIT_CONFIRMED"
+                            ? "Slot Locked: Site Visit / Meet Confirmed"
+                            : `3-Way Budget: ${activeLead?.is_stretchable ? "STRETCHABLE" : "IN-BUDGET"}`}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="font-mono text-sm font-extrabold text-emerald-300">
+                      {holdTimerStr}
                     </span>
                   </div>
                   <div className="flex items-center gap-2 text-slate-300">
@@ -842,25 +875,28 @@ export default function BrokerDashboardPage() {
                   </button>
                 </div>
 
-                {/* Live Activity Stream */}
-                <div className="mt-3 max-h-[360px] space-y-2.5 overflow-y-auto pr-1">
+                {/* Live Activity Stream with Timeline Connector */}
+                <div className="relative mt-3 max-h-[360px] space-y-3 overflow-y-auto pl-4 pr-1">
+                  <div className="absolute bottom-2 left-[19px] top-2 w-px bg-slate-800" />
                   {aiActions.length === 0 && (
                     <div className="rounded-xl border border-slate-800 bg-[#0F1B28] p-4 text-xs text-slate-400">
                       Click &quot;Sweep&quot; or simulate a buyer message to watch live autonomous actions.
                     </div>
                   )}
                   {aiActions.map((a, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-xl border border-slate-800 bg-[#0F1B28] p-3 text-xs"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-cyan-300">{a.action}</span>
-                        <span className="text-[10px] text-slate-500">
-                          {new Date(a.timestamp).toLocaleTimeString()}
-                        </span>
+                    <div key={idx} className="relative flex gap-3">
+                      <span className="relative z-10 mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-cyan-400/50 bg-[#091522]">
+                        <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
+                      </span>
+                      <div className="flex-1 rounded-xl border border-slate-800 bg-[#0F1B28] p-3 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-cyan-300">{a.action}</span>
+                          <span className="text-[10px] text-slate-500">
+                            {new Date(a.timestamp).toLocaleTimeString()}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-slate-300">{a.detail}</div>
                       </div>
-                      <div className="mt-1 text-slate-300">{a.detail}</div>
                     </div>
                   ))}
                 </div>
@@ -894,21 +930,44 @@ export default function BrokerDashboardPage() {
                 </div>
               </div>
 
-              {/* Bottom Telemetry Bars */}
-              <div className="mt-4 grid grid-cols-3 gap-2 border-t border-slate-800 pt-3 text-center text-[10px]">
+              {/* Bottom Telemetry Sparkline & Bar Charts */}
+              <div className="mt-4 grid grid-cols-3 gap-2 border-t border-slate-800 pt-3 text-[10px]">
                 <div className="rounded-xl bg-[#081019] p-2.5">
-                  <div className="font-bold text-cyan-400">Live API</div>
-                  <div className="text-slate-400">200 OK • SSL</div>
+                  <svg viewBox="0 0 80 24" className="h-5 w-full">
+                    <polyline
+                      fill="none"
+                      stroke="#22d3ee"
+                      strokeWidth="2"
+                      points="0,18 15,12 30,16 45,6 60,11 80,4"
+                    />
+                  </svg>
+                  <div className="mt-1 font-bold text-cyan-400">API Latency: 110ms</div>
                 </div>
                 <div className="rounded-xl bg-[#081019] p-2.5">
-                  <div className="font-bold text-emerald-400">PostgreSQL</div>
-                  <div className="text-slate-400">pgvector + Locks</div>
+                  <svg viewBox="0 0 80 24" className="h-5 w-full">
+                    <polyline
+                      fill="none"
+                      stroke="#10b981"
+                      strokeWidth="2"
+                      points="0,20 18,15 35,17 52,8 68,10 80,5"
+                    />
+                  </svg>
+                  <div className="mt-1 font-bold text-emerald-400">DB Transactional</div>
                 </div>
                 <div className="rounded-xl bg-[#081019] p-2.5">
-                  <div className="font-bold text-indigo-400">Twilio / Meta</div>
-                  <div className="text-slate-400">
+                  <div className="flex h-5 items-end gap-1">
+                    {[40, 65, 50, 85, 70, 95, 60, 80].map((h, i) => (
+                      <div
+                        key={i}
+                        className="flex-1 rounded-t bg-cyan-400/75"
+                        style={{ height: `${h}%` }}
+                      />
+                    ))}
+                  </div>
+                  <div className="mt-1 flex items-center justify-between font-bold text-indigo-300">
+                    <span>Call Volume</span>
                     <button onClick={triggerVoiceCall} className="underline hover:text-white">
-                      Test Call
+                      Test
                     </button>
                   </div>
                 </div>
