@@ -19,7 +19,6 @@ import {
   User,
   X,
 } from "lucide-react";
-import VoiceAgentWidget from "@/components/VoiceAgentWidget";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://api-realestateaiagent.theconverseai.com";
 
@@ -125,7 +124,7 @@ export default function UserExperiencePage() {
         <span>→</span>
         <span className={step === "form" ? "font-bold text-indigo-600" : ""}>2. IG Lead Form</span>
         <span>→</span>
-        <span className={step === "whatsapp" ? "font-bold text-emerald-600" : ""}>3. WhatsApp AI &amp; Voice</span>
+        <span className={step === "whatsapp" ? "font-bold text-emerald-600" : ""}>3. WhatsApp AI Chat</span>
       </div>
 
       {/* Compact Mobile Device Frame (Fits 100% without scroll) */}
@@ -323,11 +322,10 @@ export default function UserExperiencePage() {
                 <div>
                   <div className="text-sm font-bold">ConverseAI Realty</div>
                   <div className="text-[10px] text-emerald-200">
-                    {sending ? "typing..." : "online • Official AI Advisor"}
+                    {sending ? "typing..." : "online • WhatsApp Business"}
                   </div>
                 </div>
               </div>
-              {leadId && <VoiceAgentWidget leadId={leadId} compact />}
             </div>
 
             {/* Chat Messages */}
