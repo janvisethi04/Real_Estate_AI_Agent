@@ -7,12 +7,16 @@ import {
   Building2,
   CheckCheck,
   ChevronRight,
+  Compass,
   ExternalLink,
   Heart,
+  Home,
   MessageCircle,
   MoreHorizontal,
+  PlusSquare,
   Send,
   Sparkles,
+  User,
   X,
 } from "lucide-react";
 import VoiceAgentWidget from "@/components/VoiceAgentWidget";
@@ -114,65 +118,96 @@ export default function UserExperiencePage() {
   }
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center bg-slate-100 px-4 py-6">
+    <main className="flex h-screen flex-col items-center justify-center overflow-hidden bg-slate-100 px-4 py-2">
       {/* Step Indicator */}
-      <div className="mb-4 flex items-center gap-2 rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-slate-600 shadow-sm ring-1 ring-slate-200">
-        <span className={step === "instagram" ? "text-pink-600 font-bold" : ""}>1. Instagram Ad</span>
+      <div className="mb-2 flex items-center gap-2 rounded-full bg-white px-3.5 py-1 text-[11px] font-semibold text-slate-600 shadow-sm ring-1 ring-slate-200">
+        <span className={step === "instagram" ? "font-bold text-pink-600" : ""}>1. Instagram Ad</span>
         <span>→</span>
-        <span className={step === "form" ? "text-indigo-600 font-bold" : ""}>2. IG Lead Form</span>
+        <span className={step === "form" ? "font-bold text-indigo-600" : ""}>2. IG Lead Form</span>
         <span>→</span>
-        <span className={step === "whatsapp" ? "text-emerald-600 font-bold" : ""}>3. WhatsApp AI &amp; Voice</span>
+        <span className={step === "whatsapp" ? "font-bold text-emerald-600" : ""}>3. WhatsApp AI &amp; Voice</span>
       </div>
 
-      {/* Mobile Device Frame */}
-      <div className="relative h-[680px] w-full max-w-[390px] overflow-hidden rounded-[36px] border-[6px] border-slate-900 bg-white shadow-2xl">
+      {/* Compact Mobile Device Frame (Fits 100% without scroll) */}
+      <div className="relative h-[min(575px,calc(100vh-76px))] w-full max-w-[360px] overflow-hidden rounded-[32px] border-[5px] border-slate-900 bg-white shadow-2xl">
         {/* STAGE 1 & 2: INSTAGRAM MOCKUP AD + LEAD FORM MODAL */}
         {(step === "instagram" || step === "form") && (
           <div className="flex h-full flex-col bg-white">
             {/* IG Top Bar */}
-            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-              <span className="font-serif text-lg font-bold tracking-tight text-slate-900">Instagram</span>
+            <div className="flex items-center justify-between border-b border-slate-100 px-3.5 py-2">
+              <span className="font-serif text-base font-bold tracking-tight text-slate-900">Instagram</span>
               <div className="flex items-center gap-3 text-slate-700">
-                <Heart className="h-5 w-5" />
-                <MessageCircle className="h-5 w-5" />
+                <Heart className="h-4 w-4" />
+                <MessageCircle className="h-4 w-4" />
               </div>
             </div>
 
+            {/* IG Stories Row */}
+            <div className="flex items-center gap-3 border-b border-slate-100 px-3 py-1.5">
+              {[
+                { label: "Your story", ring: "bg-slate-200" },
+                { label: "skylinecrest", ring: "bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600" },
+                { label: "noida_homes", ring: "bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600" },
+                { label: "emerald_villas", ring: "bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600" },
+              ].map((st) => (
+                <div key={st.label} className="flex flex-col items-center">
+                  <div className={`flex h-10 w-10 items-center justify-center rounded-full p-[2px] ${st.ring}`}>
+                    <div className="flex h-full w-full items-center justify-center rounded-full border border-white bg-slate-100 text-[10px] font-bold text-slate-700">
+                      <Building2 className="h-3.5 w-3.5" />
+                    </div>
+                  </div>
+                  <span className="mt-0.5 max-w-[52px] truncate text-[9px] text-slate-600">{st.label}</span>
+                </div>
+              ))}
+            </div>
+
             {/* IG Post Header */}
-            <div className="flex items-center justify-between px-3.5 py-2.5">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600 p-0.5">
+            <div className="flex items-center justify-between px-3 py-1.5">
+              <div className="flex items-center gap-2">
+                <div className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-tr from-amber-500 via-pink-500 to-purple-600 p-[1.5px]">
                   <div className="flex h-full w-full items-center justify-center rounded-full bg-white">
-                    <Building2 className="h-4 w-4 text-slate-800" />
+                    <Building2 className="h-3.5 w-3.5 text-slate-800" />
                   </div>
                 </div>
                 <div>
-                  <div className="text-xs font-bold text-slate-900">skylinecrest_realty</div>
-                  <div className="text-[10px] text-slate-500">Sponsored • Sector 150, Noida</div>
+                  <div className="text-[11px] font-bold leading-tight text-slate-900">skylinecrest_realty</div>
+                  <div className="text-[9px] text-slate-500">Sponsored • Sector 150, Noida</div>
                 </div>
               </div>
               <MoreHorizontal className="h-4 w-4 text-slate-500" />
             </div>
 
-            {/* IG Ad Creative */}
-            <div className="relative flex-1 bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 p-5 text-white">
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-1 text-[10px] font-bold text-emerald-300 ring-1 ring-emerald-400/30">
-                <Sparkles className="h-3 w-3" /> READY TO MOVE • RERA APPROVED
-              </span>
-              <h2 className="mt-4 text-2xl font-extrabold leading-tight">
-                3 BHK Luxury Park-Facing Homes
-              </h2>
-              <p className="mt-2 text-xs text-slate-300">
-                Starting ₹75 Lakhs* • 5 mins from Metro • 80% Home Loan Approved (SBI / HDFC)
-              </p>
-              <div className="mt-5 grid grid-cols-2 gap-2 text-[11px]">
-                <div className="rounded-xl bg-white/10 p-2.5">
-                  <div className="text-slate-300">Carpet Area</div>
-                  <div className="font-bold">1,350 – 2,250 sq.ft</div>
-                </div>
-                <div className="rounded-xl bg-white/10 p-2.5">
-                  <div className="text-slate-300">Possession</div>
-                  <div className="font-bold text-emerald-300">Immediate (OC)</div>
+            {/* IG Ad Creative with Luxury Property Photo + Overlay */}
+            <div
+              className="relative flex flex-1 flex-col justify-between bg-slate-900 bg-cover bg-center p-4 text-white"
+              style={{
+                backgroundImage:
+                  "linear-gradient(180deg, rgba(15,23,42,0.55) 0%, rgba(15,23,42,0.88) 100%), url('https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=800&q=80')",
+              }}
+            >
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/25 px-2.5 py-0.5 text-[9px] font-bold text-emerald-200 ring-1 ring-emerald-400/40 backdrop-blur-sm">
+                  <Sparkles className="h-2.5 w-2.5" /> READY TO MOVE • RERA
+                </span>
+                <span className="rounded-full bg-black/50 px-2 py-0.5 text-[9px] font-semibold">1 / 3</span>
+              </div>
+
+              <div>
+                <h2 className="text-lg font-extrabold leading-snug">
+                  3 BHK Luxury Park-Facing Homes
+                </h2>
+                <p className="mt-0.5 text-[11px] text-slate-200">
+                  Starting ₹75L* • 5 mins Metro • 80% Loan Approved
+                </p>
+                <div className="mt-2.5 grid grid-cols-2 gap-1.5 text-[10px]">
+                  <div className="rounded-lg bg-black/45 px-2.5 py-1.5 backdrop-blur-sm">
+                    <div className="text-slate-300">Carpet Area</div>
+                    <div className="font-bold">1,350 – 2,250 sq.ft</div>
+                  </div>
+                  <div className="rounded-lg bg-black/45 px-2.5 py-1.5 backdrop-blur-sm">
+                    <div className="text-slate-300">Possession</div>
+                    <div className="font-bold text-emerald-300">Immediate (OC)</div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -180,26 +215,40 @@ export default function UserExperiencePage() {
             {/* IG Sponsored CTA Bar */}
             <button
               onClick={() => setStep("form")}
-              className="flex items-center justify-between bg-[#0095F6] px-4 py-3 text-xs font-bold text-white transition hover:bg-blue-600"
+              className="flex items-center justify-between bg-[#0095F6] px-3.5 py-2 text-[11px] font-bold text-white transition hover:bg-blue-600"
             >
               <span>Learn More — Get Floor Plans &amp; Price</span>
               <ChevronRight className="h-4 w-4" />
             </button>
 
             {/* IG Actions & Caption */}
-            <div className="space-y-1.5 px-3.5 py-3 text-xs">
+            <div className="space-y-1 px-3 py-2 text-[11px]">
               <div className="flex items-center justify-between">
                 <div className="flex gap-3 text-slate-800">
-                  <Heart className="h-5 w-5" />
-                  <MessageCircle className="h-5 w-5" />
-                  <Send className="h-5 w-5" />
+                  <Heart className="h-4 w-4" />
+                  <MessageCircle className="h-4 w-4" />
+                  <Send className="h-4 w-4" />
                 </div>
-                <Bookmark className="h-5 w-5 text-slate-800" />
+                <div className="flex gap-1">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#0095F6]" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-slate-300" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-slate-300" />
+                </div>
+                <Bookmark className="h-4 w-4 text-slate-800" />
               </div>
               <div className="font-bold text-slate-900">1,482 likes</div>
-              <div className="text-slate-700">
-                <span className="font-bold">skylinecrest_realty</span> Book your private site visit or online Google Meet walkthrough today!
+              <div className="truncate text-slate-700">
+                <span className="font-bold">skylinecrest_realty</span> Book site visit or Google Meet today!
               </div>
+            </div>
+
+            {/* IG Bottom Nav */}
+            <div className="flex items-center justify-around border-t border-slate-100 py-2 text-slate-800">
+              <Home className="h-4 w-4" />
+              <Compass className="h-4 w-4 text-slate-400" />
+              <PlusSquare className="h-4 w-4 text-slate-400" />
+              <Heart className="h-4 w-4 text-slate-400" />
+              <User className="h-4 w-4 text-slate-400" />
             </div>
 
             {/* STAGE 2: IG INSTANT LEAD FORM BOTTOM SHEET */}
