@@ -9,11 +9,12 @@ from pydantic import BaseModel
 
 from app.config import settings
 from app.db import get_pool, get_redis, publish_dashboard_event
+from app.services.ai_agent import extract_qualification_from_text, generate_whatsapp_reply
 from app.services.auth import create_dashboard_token, verify_dashboard_token
 from app.services.automations import get_ai_actions, get_automations, log_ai_action, update_automations
-from app.services.guardrails import IST, is_within_working_hours
+from app.services.guardrails import IST, is_dnd_message, is_within_working_hours
 from app.worker import process_visit_reminders
-from app.services.leads import apply_qualification, log_message, upsert_lead
+from app.services.leads import apply_qualification, log_message, mark_dnd, upsert_lead
 from app.services.twilio_client import send_whatsapp_message, trigger_outbound_voice_call
 
 router = APIRouter(prefix="/api", tags=["dashboard"])
@@ -309,6 +310,55 @@ async def send_broker_chat(
         external_sid=sid,
     )
     return {"ok": True, "message": msg}
+
+
+@router.post("/dashboard/leads/{lead_id}/simulate-user")
+async def simulate_user_message(
+    lead_id: UUID, body: BrokerChatIn, _user: str = Depends(verify_dashboard_token)
+):
+    """Run the full autonomous AI pipeline on a simulated buyer message for live Command Center testing."""
+    pool = get_pool()
+    async with pool.acquire() as conn:
+        lead = await conn.fetchrow("SELECT * FROM leads WHERE id = $1", lead_id)
+        if not lead:
+            raise HTTPException(status_code=404, detail="Lead not found")
+        lead_dict = dict(lead)
+
+    await log_message(lead_id, "whatsapp", "inbound", "user", body.body)
+
+    if is_dnd_message(body.body):
+        await mark_dnd(lead_id, reason="user_opt_out")
+        reply = "Understood. Aapko ab koi call ya message nahi aayega. Dhanyavaad!"
+        await log_message(lead_id, "whatsapp", "outbound", "system", reply)
+        await log_ai_action("DND_GUARD_TRIGGERED", f"Opt-out detected for {lead_dict['phone']}", str(lead_id))
+        return {"ok": True, "reply": reply, "dnd": True}
+
+    if lead_dict["ai_paused"]:
+        return {"ok": True, "reply": None, "ai_paused": True}
+
+    extracted = await extract_qualification_from_text(body.body)
+    if extracted and any(
+        extracted.get(k) is not None
+        for k in ("budget_lakhs", "preferred_bhk", "preferred_locality", "timeline", "purpose")
+    ):
+        is_partial = extracted.get("budget_lakhs") is None
+        lead_dict = await apply_qualification(
+            lead_id=lead_id,
+            budget_lakhs=extracted.get("budget_lakhs"),
+            preferred_bhk=extracted.get("preferred_bhk"),
+            preferred_locality=extracted.get("preferred_locality"),
+            timeline=extracted.get("timeline"),
+            purpose=extracted.get("purpose"),
+            partial=is_partial,
+        )
+
+    async with pool.acquire() as conn:
+        proj = await conn.fetchrow("SELECT faq_text FROM projects ORDER BY created_at ASC LIMIT 1")
+    faq = proj["faq_text"] if proj else ""
+    reply_text = await generate_whatsapp_reply(lead_dict, body.body, faq)
+    await log_message(lead_id, "whatsapp", "outbound", "ai", reply_text)
+    await log_ai_action("AI_REPLY_SENT", f"Replied to {lead_dict['phone']} ({lead_dict['stage']})", str(lead_id))
+    return {"ok": True, "reply": reply_text, "lead": lead_dict}
 
 
 @router.get("/dashboard/projects")

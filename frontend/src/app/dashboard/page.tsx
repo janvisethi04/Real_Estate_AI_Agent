@@ -3,12 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
-  BarChart3,
+  AlertTriangle,
   Bot,
   Building2,
   CalendarCheck,
   CheckCircle2,
+  Clock,
   ExternalLink,
+  Layers,
   Lock,
   LogOut,
   MessageSquare,
@@ -16,10 +18,14 @@ import {
   PhoneCall,
   PlayCircle,
   Plus,
+  RefreshCw,
   Search,
   Send,
+  ShieldCheck,
+  Sparkles,
   UserCheck,
   Users,
+  Video,
   XCircle,
   Zap,
 } from "lucide-react";
@@ -27,7 +33,7 @@ import VoiceAgentWidget from "@/components/VoiceAgentWidget";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://api-realestateaiagent.theconverseai.com";
 
-type TabId = "overview" | "leads" | "inbox" | "calls" | "visits" | "automations" | "inventory";
+type ViewMode = "command" | "leads" | "visits" | "inventory";
 
 export default function BrokerDashboardPage() {
   const [token, setToken] = useState<string>("");
@@ -35,7 +41,7 @@ export default function BrokerDashboardPage() {
   const [password, setPassword] = useState("converse2026");
   const [loginErr, setLoginErr] = useState("");
 
-  const [tab, setTab] = useState<TabId>("overview");
+  const [view, setView] = useState<ViewMode>("command");
   const [overview, setOverview] = useState<any>(null);
   const [leads, setLeads] = useState<any[]>([]);
   const [calls, setCalls] = useState<any[]>([]);
@@ -43,10 +49,11 @@ export default function BrokerDashboardPage() {
   const [aiActions, setAiActions] = useState<any[]>([]);
 
   const [leadSearch, setLeadSearch] = useState("");
-  const [scoreFilter, setScoreFilter] = useState("All");
   const [selectedId, setSelectedId] = useState<string>("");
   const [detail, setDetail] = useState<any>(null);
+  const [chatMode, setChatMode] = useState<"simulate_buyer" | "broker">("simulate_buyer");
   const [chatInput, setChatInput] = useState("");
+  const [quickCmd, setQuickCmd] = useState("");
   const [toast, setToast] = useState("");
   const chatEndRef = useRef<HTMLDivElement>(null);
 
@@ -165,15 +172,12 @@ export default function BrokerDashboardPage() {
   }, [selectedId, token]);
 
   const filteredLeads = useMemo(() => {
-    return leads.filter((l) => {
-      if (scoreFilter !== "All" && l.score_label !== scoreFilter) return false;
-      if (leadSearch) {
-        const q = leadSearch.toLowerCase();
-        return (l.name || "").toLowerCase().includes(q) || (l.phone || "").includes(q);
-      }
-      return true;
-    });
-  }, [leads, scoreFilter, leadSearch]);
+    if (!leadSearch) return leads;
+    const q = leadSearch.toLowerCase();
+    return leads.filter(
+      (l) => (l.name || "").toLowerCase().includes(q) || (l.phone || "").includes(q)
+    );
+  }, [leads, leadSearch]);
 
   async function toggleAi(pause: boolean) {
     if (!selectedId) return;
@@ -181,24 +185,23 @@ export default function BrokerDashboardPage() {
       method: "POST",
       headers: authHeaders(),
     });
-    showToast(pause ? "Broker Takeover active (AI paused)" : "AI Automation resumed");
+    showToast(pause ? "AI Paused — Broker Takeover Active" : "AI Autonomous Mode Resumed");
     loadDetail(selectedId);
     refresh();
   }
 
-  async function triggerVoiceCall(id?: string) {
-    const target = id || selectedId;
-    if (!target) return;
-    const res = await fetch(`${API_URL}/api/dashboard/leads/${target}/call`, {
+  async function triggerVoiceCall() {
+    if (!selectedId) return;
+    const res = await fetch(`${API_URL}/api/dashboard/leads/${selectedId}/call`, {
       method: "POST",
       headers: authHeaders(),
     });
     const d = await res.json();
     if (!res.ok) {
-      showToast(d.detail || "Could not place AI call");
+      showToast(d.detail || "Claim a Twilio Voice number to place phone calls");
       return;
     }
-    showToast(`Outbound Voice Call initiated (${d.call_sid})`);
+    showToast(`Outbound Twilio Call initiated (${d.call_sid})`);
     refresh();
   }
 
@@ -207,18 +210,29 @@ export default function BrokerDashboardPage() {
     if (!chatInput.trim() || !selectedId) return;
     const text = chatInput;
     setChatInput("");
+    const endpoint =
+      chatMode === "simulate_buyer"
+        ? `/api/dashboard/leads/${selectedId}/simulate-user`
+        : `/api/dashboard/leads/${selectedId}/chat`;
+
     setDetail((prev: any) =>
       prev
         ? {
             ...prev,
             messages: [
               ...(prev.messages || []),
-              { id: `opt-${Date.now()}`, direction: "outbound", sender: "broker", body: text },
+              {
+                id: `opt-${Date.now()}`,
+                direction: chatMode === "simulate_buyer" ? "inbound" : "outbound",
+                sender: chatMode === "simulate_buyer" ? "user" : "broker",
+                body: text,
+              },
             ],
           }
         : prev
     );
-    await fetch(`${API_URL}/api/dashboard/leads/${selectedId}/chat`, {
+
+    await fetch(`${API_URL}${endpoint}`, {
       method: "POST",
       headers: authHeaders(),
       body: JSON.stringify({ body: text }),
@@ -227,23 +241,32 @@ export default function BrokerDashboardPage() {
     refresh();
   }
 
-  async function updateVisitStatus(visitId: string, status: "completed" | "no_show") {
-    await fetch(`${API_URL}/api/dashboard/visits/${visitId}/status`, {
-      method: "POST",
-      headers: authHeaders(),
-      body: JSON.stringify({ status }),
-    });
-    showToast(`Visit marked as ${status.replace("_", " ")}`);
-    refresh();
+  async function runQuickCommand(cmdText?: string) {
+    const cmd = (cmdText || quickCmd).trim();
+    if (!cmd) return;
+    setQuickCmd("");
+    if (cmd.toLowerCase().includes("sweep") || cmd.toLowerCase().includes("reminder")) {
+      await runAutomationsNow();
+      return;
+    }
+    if (selectedId) {
+      await fetch(`${API_URL}/api/dashboard/leads/${selectedId}/simulate-user`, {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ body: cmd }),
+      });
+      showToast("AI Agent executed command");
+      loadDetail(selectedId);
+      refresh();
+    }
   }
 
-  async function submitFeedback(visitId: string, outcome: "ready_to_book" | "alt_option" | "thinking") {
-    await fetch(`${API_URL}/api/visits/${visitId}/feedback`, {
+  async function runAutomationsNow() {
+    await fetch(`${API_URL}/api/dashboard/automations/run-now`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ rating: 5, outcome }),
+      headers: authHeaders(),
     });
-    showToast(`Post-visit outcome saved: ${outcome.replaceAll("_", " ")}`);
+    showToast("24/7 Automation Sweep Executed");
     refresh();
   }
 
@@ -255,15 +278,16 @@ export default function BrokerDashboardPage() {
       headers: authHeaders(),
       body: JSON.stringify({ [key]: next }),
     });
-    showToast(`${key.replaceAll("_", " ")} ${next ? "enabled" : "paused"}`);
+    showToast(`${key.replaceAll("_", " ")} ${next ? "ACTIVE" : "PAUSED"}`);
   }
 
-  async function runAutomationsNow() {
-    await fetch(`${API_URL}/api/dashboard/automations/run-now`, {
+  async function updateVisitStatus(visitId: string, status: "completed" | "no_show") {
+    await fetch(`${API_URL}/api/dashboard/visits/${visitId}/status`, {
       method: "POST",
       headers: authHeaders(),
+      body: JSON.stringify({ status }),
     });
-    showToast("Automation sweep executed!");
+    showToast(`Visit marked ${status}`);
     refresh();
   }
 
@@ -282,7 +306,7 @@ export default function BrokerDashboardPage() {
     });
     setNewProjName("");
     setNewProjLoc("");
-    showToast("Project added to inventory");
+    showToast("Project saved");
     refresh();
   }
 
@@ -303,47 +327,50 @@ export default function BrokerDashboardPage() {
       }),
     });
     setUnitTitle("");
-    showToast("Unit added to inventory");
+    showToast("Unit added");
     refresh();
   }
 
   if (!token) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 px-4">
-        <form onSubmit={handleLogin} className="w-full max-w-sm rounded-3xl bg-white p-7 shadow-2xl">
-          <div className="flex items-center gap-2.5 text-indigo-600">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50">
-              <Lock className="h-5 w-5" />
+      <main className="flex min-h-screen items-center justify-center bg-[#060B12] px-4 text-white">
+        <form
+          onSubmit={handleLogin}
+          className="w-full max-w-sm rounded-3xl border border-cyan-500/20 bg-[#0C1520] p-7 shadow-2xl"
+        >
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/15 ring-1 ring-cyan-400/30">
+              <Lock className="h-5 w-5 text-cyan-400" />
             </div>
             <div>
-              <h1 className="text-lg font-bold text-slate-900">Converse AI Agent</h1>
-              <p className="text-xs text-slate-500">Command Center Login</p>
+              <h1 className="text-lg font-bold">ConverseAI</h1>
+              <p className="text-xs text-slate-400">Autonomous Real Estate Agent</p>
             </div>
           </div>
-          <div className="mt-5 space-y-3.5">
+          <div className="mt-6 space-y-4">
             <div>
-              <label className="text-xs font-semibold text-slate-600">Username</label>
+              <label className="text-xs font-semibold text-slate-400">Username</label>
               <input
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900/80 px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
               />
             </div>
             <div>
-              <label className="text-xs font-semibold text-slate-600">Password</label>
+              <label className="text-xs font-semibold text-slate-400">Password</label>
               <input
                 type="password"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
+                className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900/80 px-3.5 py-2.5 text-sm text-white focus:border-cyan-500 focus:outline-none"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
             </div>
-            {loginErr && <p className="text-xs font-medium text-rose-600">{loginErr}</p>}
+            {loginErr && <p className="text-xs text-rose-400">{loginErr}</p>}
             <button
               type="submit"
-              className="w-full rounded-xl bg-indigo-600 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700"
+              className="w-full rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 py-3 text-sm font-bold text-slate-950 transition hover:opacity-90"
             >
-              Sign In
+              Launch Command Center
             </button>
           </div>
         </form>
@@ -351,711 +378,810 @@ export default function BrokerDashboardPage() {
     );
   }
 
-  const navItems: { id: TabId; label: string; icon: any }[] = [
-    { id: "overview", label: "Funnel & Drop-Offs", icon: BarChart3 },
-    { id: "leads", label: "Leads & Qualification", icon: Users },
-    { id: "inbox", label: "WhatsApp Live Inbox", icon: MessageSquare },
-    { id: "calls", label: "Voice AI & Call Logs", icon: PhoneCall },
-    { id: "visits", label: "Visits & Google Meet", icon: CalendarCheck },
-    { id: "automations", label: "AI Brain & Automations", icon: Zap },
-    { id: "inventory", label: "Inventory (Projects)", icon: Building2 },
-  ];
+  const activeLead = detail?.lead;
+  const stageOrder = ["NEW_LEAD", "PARTIAL_QUALIFIED", "BUYER_PAGE_SENT", "VISIT_CONFIRMED", "BOOKING_READY"];
+  const stageIdx = activeLead ? stageOrder.indexOf(activeLead.stage) : 0;
 
   return (
-    <div className="flex min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-[#060B12] text-slate-100">
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 rounded-xl bg-slate-900 px-4 py-3 text-sm font-medium text-white shadow-xl">
+        <div className="fixed bottom-5 right-5 z-50 rounded-xl border border-cyan-500/30 bg-[#0D1A28] px-4 py-3 text-xs font-semibold text-cyan-200 shadow-2xl">
           {toast}
         </div>
       )}
 
-      {/* Sidebar */}
-      <aside className="hidden w-64 flex-col justify-between bg-slate-950 p-5 text-white lg:flex">
-        <div>
-          <div className="flex items-center gap-2.5 px-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600">
-              <Bot className="h-4 w-4" />
+      {/* Top Glass Status Bar */}
+      <header className="border-b border-slate-800/80 bg-[#09111B]/95 px-5 py-3 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-500/15 ring-1 ring-cyan-400/30">
+              <Activity className="h-5 w-5 text-cyan-400" />
             </div>
             <div>
-              <div className="text-sm font-bold tracking-tight">Converse AI Agent</div>
-              <div className="text-[10px] text-slate-400">Real Estate Command Center</div>
+              <div className="flex items-center gap-2">
+                <span className="text-base font-extrabold tracking-tight text-white">ConverseAI</span>
+                <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-bold tracking-wider text-cyan-300 ring-1 ring-cyan-500/20">
+                  AUTONOMOUS VOICE AGENT
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-400">realestateaiagent.theconverseai.com</div>
             </div>
           </div>
 
-          <nav className="mt-7 space-y-1 text-sm">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => setTab(item.id)}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left font-medium transition ${
-                    tab === item.id
-                      ? "bg-indigo-600 text-white shadow-sm"
-                      : "text-slate-400 hover:bg-white/5 hover:text-white"
-                  }`}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="space-y-3 border-t border-white/10 pt-4">
-          <div className="flex items-center gap-2 px-2 text-xs text-emerald-400">
-            <Activity className="h-3.5 w-3.5" /> Live SSE Connected
+          <div className="hidden items-center gap-2 rounded-xl border border-slate-800 bg-[#0D1724] px-3.5 py-2 text-xs xl:flex">
+            <Building2 className="h-4 w-4 text-cyan-400" />
+            <span className="font-semibold text-slate-200">
+              {inventory.projects?.[0]?.name || "Skyline Crest Residences"}
+            </span>
+            <span className="text-slate-500">• {inventory.projects?.[0]?.locality || "Noida"}</span>
           </div>
-          <button
-            onClick={logout}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-slate-400 hover:bg-white/5 hover:text-white"
-          >
-            <LogOut className="h-4 w-4" /> Sign Out
-          </button>
-        </div>
-      </aside>
 
-      {/* Main Workspace */}
-      <div className="flex-1 overflow-y-auto">
-        {/* Mobile Tab Bar */}
-        <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
-          {navItems.map((item) => (
+          <div className="flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-3.5 py-1.5 text-xs">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+            <div>
+              <div className="font-bold text-emerald-300">LIVE AGENT ACTIVE</div>
+              <div className="text-[10px] text-slate-400">
+                Gemini 3.5 + Live Voice • Leads: {leads.length} | Visits: {overview?.upcoming_visits?.length || 0}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {(["command", "leads", "visits", "inventory"] as ViewMode[]).map((v) => (
+              <button
+                key={v}
+                onClick={() => setView(v)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize transition ${
+                  view === v
+                    ? "bg-cyan-500 text-slate-950"
+                    : "bg-slate-800/80 text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                {v === "command" ? "Command Center" : v}
+              </button>
+            ))}
             <button
-              key={item.id}
-              onClick={() => setTab(item.id)}
-              className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                tab === item.id ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-700"
-              }`}
+              onClick={logout}
+              className="rounded-lg border border-slate-800 bg-slate-900 p-2 text-slate-400 hover:text-white"
+              title="Sign Out"
             >
-              {item.label}
+              <LogOut className="h-4 w-4" />
             </button>
-          ))}
-        </div>
-
-        <main className="mx-auto max-w-6xl space-y-6 p-6">
-          {/* Top KPI Row */}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
-              <div className="text-xs font-semibold text-slate-500">Total Leads &amp; Intent</div>
-              <div className="mt-2 flex gap-2 text-xs font-bold">
-                <span className="rounded-md bg-rose-50 px-2 py-1 text-rose-700">
-                  Hot: {overview?.scores?.Hot || 0}
-                </span>
-                <span className="rounded-md bg-amber-50 px-2 py-1 text-amber-700">
-                  Warm: {overview?.scores?.Warm || 0}
-                </span>
-                <span className="rounded-md bg-slate-100 px-2 py-1 text-slate-600">
-                  Cold: {overview?.scores?.Cold || 0}
-                </span>
-              </div>
-            </div>
-            <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
-              <div className="text-xs font-semibold text-slate-500">Upcoming Visits</div>
-              <div className="mt-1 flex items-center gap-2 text-2xl font-extrabold text-indigo-700">
-                <CalendarCheck className="h-5 w-5" />
-                {overview?.upcoming_visits?.length || 0}
-              </div>
-            </div>
-            <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
-              <div className="text-xs font-semibold text-slate-500">Pending Callbacks</div>
-              <div className="mt-1 flex items-center gap-2 text-2xl font-extrabold text-amber-700">
-                <UserCheck className="h-5 w-5" />
-                {overview?.pending_callbacks?.length || 0}
-              </div>
-            </div>
-            <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
-              <div className="text-xs font-semibold text-slate-500">Voice Calls Logged</div>
-              <div className="mt-1 flex items-center gap-2 text-2xl font-extrabold text-slate-900">
-                <PhoneCall className="h-5 w-5 text-emerald-600" />
-                {calls.length}
-              </div>
-            </div>
           </div>
+        </div>
+      </header>
 
-          {/* TAB 1: OVERVIEW & FUNNEL */}
-          {tab === "overview" && (
-            <div className="grid gap-6 md:grid-cols-2">
-              <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
-                <h2 className="font-bold text-slate-900">AI Pipeline Stages</h2>
-                <div className="mt-4 space-y-2.5">
-                  {overview?.stages && Object.keys(overview.stages).length > 0 ? (
-                    Object.entries(overview.stages).map(([stage, count]: any) => (
-                      <div
-                        key={stage}
-                        className="flex items-center justify-between rounded-xl bg-slate-50 px-4 py-2.5 text-sm"
-                      >
-                        <span className="font-semibold text-slate-800">{stage}</span>
-                        <span className="rounded-lg bg-indigo-100 px-2.5 py-0.5 font-bold text-indigo-700">
-                          {count}
-                        </span>
-                      </div>
-                    ))
-                  ) : (
-                    <p className="text-sm text-slate-400">No leads in pipeline yet.</p>
-                  )}
-                </div>
-              </div>
-
-              <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
-                <h2 className="font-bold text-slate-900">Drop-Off Tracking</h2>
-                <div className="mt-4 space-y-2.5">
-                  {overview?.drop_offs && Object.keys(overview.drop_offs).length > 0 ? (
-                    Object.entries(overview.drop_offs).map(([drop, count]: any) => (
-                      <div
-                        key={drop}
-                        className="flex items-center justify-between rounded-xl bg-rose-50 px-4 py-2.5 text-sm"
-                      >
-                        <span className="font-semibold text-rose-800">{drop}</span>
-                        <span className="rounded-lg bg-rose-200 px-2.5 py-0.5 font-bold text-rose-900">
-                          {count}
-                        </span>
-                      </div>
-                    ))
-                  ) : (
-                    <p className="text-sm text-slate-400">Zero drop-offs recorded.</p>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 2: LEADS & QUALIFICATION */}
-          {tab === "leads" && (
-            <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-lg font-bold text-slate-900">All Leads &amp; AI Qualification</h2>
-                <div className="flex gap-2">
-                  <input
-                    className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs"
-                    placeholder="Search name/phone..."
-                    value={leadSearch}
-                    onChange={(e) => setLeadSearch(e.target.value)}
-                  />
-                  {["All", "Hot", "Warm", "Cold"].map((s) => (
-                    <button
-                      key={s}
-                      onClick={() => setScoreFilter(s)}
-                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
-                        scoreFilter === s ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="mt-4 overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-xs text-slate-500">
-                      <th className="py-2.5">Lead</th>
-                      <th className="py-2.5">Stage</th>
-                      <th className="py-2.5">Budget / BHK</th>
-                      <th className="py-2.5">Score</th>
-                      <th className="py-2.5">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredLeads.map((l) => (
-                      <tr key={l.id} className="hover:bg-slate-50">
-                        <td className="py-3">
-                          <div className="font-bold text-slate-900">{l.name || "Unknown"}</div>
-                          <div className="text-xs text-slate-500">{l.phone} • {l.source}</div>
-                        </td>
-                        <td className="py-3">
-                          <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
-                            {l.stage}
-                          </span>
-                        </td>
-                        <td className="py-3 text-xs text-slate-700">
-                          {l.budget_lakhs ? `₹${l.budget_lakhs}L` : "N/A"} •{" "}
-                          {l.preferred_bhk ? `${l.preferred_bhk} BHK` : "N/A"}
-                        </td>
-                        <td className="py-3 text-xs font-bold">
-                          {l.score_label} ({l.score_points})
-                        </td>
-                        <td className="py-3">
-                          <div className="flex gap-2">
-                            <button
-                              onClick={() => {
-                                setSelectedId(l.id);
-                                setTab("inbox");
-                              }}
-                              className="rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
-                            >
-                              Open Chat
-                            </button>
-                            <a
-                              href={`/p/${l.buyer_token}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200"
-                            >
-                              Buyer Page
-                            </a>
-                          </div>
-                        </td>
-                      </tr>
+      <main className="mx-auto max-w-[1440px] p-4 sm:p-5">
+        {view === "command" && (
+          <div className="grid gap-5 lg:grid-cols-12">
+            {/* COLUMN 1: REAL-TIME SPEECH-TO-SPEECH & CHAT AGENT */}
+            <section className="flex flex-col justify-between rounded-2xl border border-cyan-500/20 bg-[#0B141E] p-4 shadow-xl lg:col-span-4">
+              <div>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+                      Real-Time Speech-to-Speech Agent
+                    </h2>
+                    <p className="text-[11px] text-cyan-400">Gemini Live Audio &amp; WhatsApp AI</p>
+                  </div>
+                  <select
+                    className="max-w-[155px] rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200"
+                    value={selectedId}
+                    onChange={(e) => setSelectedId(e.target.value)}
+                  >
+                    {leads.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name || l.phone}
+                      </option>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 3: WHATSAPP LIVE INBOX */}
-          {tab === "inbox" && (
-            <div className="grid gap-6 lg:grid-cols-12">
-              <div className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 lg:col-span-4">
-                <div className="relative">
-                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                  <input
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs"
-                    placeholder="Search name or phone..."
-                    value={leadSearch}
-                    onChange={(e) => setLeadSearch(e.target.value)}
-                  />
+                  </select>
                 </div>
-                <div className="mt-3 max-h-[500px] space-y-2 overflow-y-auto pr-1">
-                  {filteredLeads.map((l) => (
-                    <div
-                      key={l.id}
-                      onClick={() => setSelectedId(l.id)}
-                      className={`cursor-pointer rounded-xl border p-3 transition ${
-                        selectedId === l.id
-                          ? "border-indigo-600 bg-indigo-50/70"
-                          : "border-slate-200 hover:bg-slate-50"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-bold text-slate-900">{l.name || l.phone}</span>
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold">
-                          {l.score_label} ({l.score_points})
-                        </span>
+
+                {/* Animated Glowing Waveform */}
+                <div className="mt-3 overflow-hidden rounded-xl border border-cyan-500/25 bg-[#060D15] p-3">
+                  <svg viewBox="0 0 360 64" className="h-14 w-full">
+                    <defs>
+                      <linearGradient id="waveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                        <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.2" />
+                        <stop offset="50%" stopColor="#22d3ee" stopOpacity="1" />
+                        <stop offset="100%" stopColor="#10b981" stopOpacity="0.2" />
+                      </linearGradient>
+                    </defs>
+                    <path
+                      d="M0,32 Q30,10 60,32 T120,32 T180,32 T240,32 T300,32 T360,32"
+                      fill="none"
+                      stroke="url(#waveGrad)"
+                      strokeWidth="2.5"
+                    />
+                    <path
+                      d="M0,32 Q45,56 90,32 T180,32 T270,32 T360,32"
+                      fill="none"
+                      stroke="#38bdf8"
+                      strokeOpacity="0.45"
+                      strokeWidth="1.5"
+                    />
+                  </svg>
+                  <div className="mt-1 text-center text-[10px] font-semibold tracking-widest text-cyan-300/80">
+                    LIVE AUDIO CONVERSATION (BI-DIRECTIONAL PCM)
+                  </div>
+                </div>
+
+                {/* Active Buyer Card */}
+                {activeLead && (
+                  <div className="mt-3 flex items-center justify-between rounded-xl border border-slate-800 bg-[#0F1B28] px-3.5 py-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-500/15 text-cyan-400">
+                        <PhoneCall className="h-4 w-4" />
                       </div>
-                      <div className="mt-1 text-xs text-slate-500">
-                        {l.phone} • {l.stage}
+                      <div>
+                        <div className="text-xs font-bold text-white">
+                          {activeLead.name || activeLead.phone}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {activeLead.phone} • Speaking: Hinglish / English
+                        </div>
+                      </div>
+                    </div>
+                    <a
+                      href={`/p/${activeLead.buyer_token}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-cyan-500/10 px-2 py-1 text-[10px] font-semibold text-cyan-300 hover:bg-cyan-500/20"
+                    >
+                      Portal <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                )}
+
+                {/* Conversation Stream */}
+                <div className="mt-3 h-48 space-y-2 overflow-y-auto rounded-xl border border-slate-800/80 bg-[#070E17] p-3 text-xs">
+                  {detail?.messages?.length === 0 && (
+                    <div className="flex h-full items-center justify-center text-slate-500">
+                      Type a buyer message below to watch AI qualify live...
+                    </div>
+                  )}
+                  {detail?.messages?.map((m: any) => (
+                    <div
+                      key={m.id}
+                      className={`flex ${m.direction === "outbound" ? "justify-end" : "justify-start"}`}
+                    >
+                      <div
+                        className={`max-w-[85%] rounded-xl px-3 py-2 ${
+                          m.sender === "ai"
+                            ? "border border-cyan-500/30 bg-cyan-950/60 text-cyan-100"
+                            : m.sender === "broker"
+                            ? "border border-indigo-500/30 bg-indigo-950/70 text-indigo-100"
+                            : "border border-slate-700 bg-slate-800/80 text-slate-200"
+                        }`}
+                      >
+                        <div className="mb-0.5 text-[9px] font-bold uppercase tracking-wider opacity-70">
+                          {m.sender === "ai" ? "ConverseAI" : m.sender}
+                        </div>
+                        <div className="whitespace-pre-wrap leading-relaxed">{m.body}</div>
                       </div>
                     </div>
                   ))}
+                  <div ref={chatEndRef} />
                 </div>
-              </div>
 
-              <div className="flex flex-col rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 lg:col-span-8">
-                {detail?.lead ? (
-                  <>
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-base font-bold text-slate-900">
-                            {detail.lead.name || detail.lead.phone}
-                          </span>
-                          <a
-                            href={`/p/${detail.lead.buyer_token}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-600"
-                          >
-                            Buyer Page <ExternalLink className="h-3 w-3" />
-                          </a>
-                        </div>
-                        <div className="mt-0.5 text-xs text-slate-500">
-                          {detail.lead.phone} • Stage: {detail.lead.stage} • Budget:{" "}
-                          {detail.lead.budget_lakhs ? `₹${detail.lead.budget_lakhs}L` : "N/A"}
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {detail.lead.ai_paused ? (
-                          <button
-                            onClick={() => toggleAi(false)}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"
-                          >
-                            <PlayCircle className="h-3.5 w-3.5" /> Resume AI
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => toggleAi(true)}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3 py-2 text-xs font-semibold text-white"
-                          >
-                            <PauseCircle className="h-3.5 w-3.5" /> Take Over Chat
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="my-4 h-[380px] space-y-3 overflow-y-auto rounded-2xl bg-slate-50 p-4">
-                      {detail.messages?.map((m: any) => (
-                        <div
-                          key={m.id}
-                          className={`flex ${m.direction === "outbound" ? "justify-end" : "justify-start"}`}
-                        >
-                          <div
-                            className={`max-w-[78%] rounded-2xl px-4 py-2.5 text-sm shadow-sm ${
-                              m.sender === "broker"
-                                ? "bg-indigo-600 text-white"
-                                : m.sender === "ai"
-                                ? "bg-emerald-600 text-white"
-                                : "bg-white text-slate-900 ring-1 ring-slate-200"
-                            }`}
-                          >
-                            <div className="mb-1 text-[10px] font-semibold opacity-80">
-                              {m.sender.toUpperCase()}
-                            </div>
-                            <div className="whitespace-pre-wrap">{m.body}</div>
-                          </div>
-                        </div>
-                      ))}
-                      <div ref={chatEndRef} />
-                    </div>
-
-                    <form onSubmit={sendChat} className="flex gap-2">
-                      <input
-                        className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm"
-                        placeholder="Type a WhatsApp message as Broker (auto-pauses AI)..."
-                        value={chatInput}
-                        onChange={(e) => setChatInput(e.target.value)}
-                      />
-                      <button
-                        type="submit"
-                        className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white"
-                      >
-                        <Send className="h-4 w-4" /> Send
-                      </button>
-                    </form>
-                  </>
-                ) : (
-                  <div className="p-12 text-center text-slate-400">Select a lead to view chat</div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* TAB 4: VOICE AI & CALL LOGS */}
-          {tab === "calls" && (
-            <div className="grid gap-6 lg:grid-cols-12">
-              <div className="space-y-4 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200 lg:col-span-5">
-                <h2 className="text-lg font-bold text-slate-900">Voice AI Agent Controls</h2>
-                <p className="text-xs text-slate-500">
-                  Test the Hinglish Male Voice Agent directly in your browser or trigger an outbound Twilio call.
-                </p>
-                {selectedId ? (
-                  <div className="space-y-3 pt-2">
-                    <VoiceAgentWidget
-                      leadId={selectedId}
-                      onQualified={() => {
-                        showToast("Voice AI saved qualification!");
-                        refresh();
-                      }}
-                    />
+                {/* Live Chat Input (Simulate Buyer OR Broker Reply) */}
+                <form onSubmit={sendChat} className="mt-2 space-y-1.5">
+                  <div className="flex gap-1.5 text-[10px]">
                     <button
-                      onClick={() => triggerVoiceCall()}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-xs font-semibold text-white hover:bg-slate-800"
+                      type="button"
+                      onClick={() => setChatMode("simulate_buyer")}
+                      className={`rounded-md px-2 py-0.5 font-semibold ${
+                        chatMode === "simulate_buyer"
+                          ? "bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40"
+                          : "text-slate-400"
+                      }`}
                     >
-                      <PhoneCall className="h-4 w-4" /> Trigger Outbound Twilio Phone Call
+                      Simulate Buyer Message
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setChatMode("broker")}
+                      className={`rounded-md px-2 py-0.5 font-semibold ${
+                        chatMode === "broker"
+                          ? "bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-500/40"
+                          : "text-slate-400"
+                      }`}
+                    >
+                      Reply as Broker
                     </button>
                   </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+                      placeholder={
+                        chatMode === "simulate_buyer"
+                          ? 'Try: "3 BHK chahiye Noida mein, budget 80L"'
+                          : "Send WhatsApp message as Broker..."
+                      }
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-xl bg-cyan-500 px-3 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-400"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </form>
+
+                {/* Live Action Tracker */}
+                <div className="mt-3 space-y-1.5 rounded-xl border border-slate-800 bg-[#081019] p-3 text-[11px]">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Live Action Tracker (Mid-Call / Chat Execution)
+                  </div>
+                  <div className="flex items-center gap-2 text-emerald-400">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    <span>Phone Dedup &amp; Global DND Guard ({activeLead?.dnd ? "DND!" : "Clear"})</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-emerald-400">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      Requirement Extraction (
+                      {activeLead?.budget_lakhs ? `₹${activeLead.budget_lakhs}L` : "Pending"} •{" "}
+                      {activeLead?.preferred_bhk ? `${activeLead.preferred_bhk} BHK` : "?"})
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-cyan-300">
+                    <Clock className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      3-Way Budget Check:{" "}
+                      {activeLead?.stage === "OUT_OF_BUDGET"
+                        ? "OUT OF BUDGET"
+                        : activeLead?.is_stretchable
+                        ? "STRETCHABLE (15%)"
+                        : "IN-BUDGET MATCH"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-slate-300">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    <span>
+                      Buyer Page &amp; Intent Score: {activeLead?.score_label || "Warm"} (
+                      {activeLead?.score_points || 20} pts)
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Bottom Controls */}
+              <div className="mt-3 grid grid-cols-2 gap-2 pt-2">
+                {activeLead?.ai_paused ? (
+                  <button
+                    onClick={() => toggleAi(false)}
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 py-2.5 text-xs font-bold text-emerald-300"
+                  >
+                    <PlayCircle className="h-4 w-4" /> RESUME AI
+                  </button>
                 ) : (
-                  <p className="text-xs text-slate-400">Select a lead in Leads tab first.</p>
+                  <button
+                    onClick={() => toggleAi(true)}
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 py-2.5 text-xs font-bold text-amber-300"
+                  >
+                    <PauseCircle className="h-4 w-4" /> PAUSE AI / HANDOFF
+                  </button>
+                )}
+                {selectedId && (
+                  <VoiceAgentWidget
+                    leadId={selectedId}
+                    compact
+                    onQualified={() => {
+                      showToast("Voice AI saved qualification!");
+                      loadDetail(selectedId);
+                      refresh();
+                    }}
+                  />
                 )}
               </div>
+            </section>
 
-              <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200 lg:col-span-7">
-                <h2 className="text-lg font-bold text-slate-900">Voice Call Logs ({calls.length})</h2>
-                <div className="mt-4 space-y-2.5">
-                  {calls.length === 0 && (
-                    <p className="text-sm text-slate-400">No phone calls placed yet.</p>
-                  )}
-                  {calls.map((c) => (
-                    <div key={c.id} className="rounded-xl border border-slate-200 p-3.5 text-sm">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-slate-900">
-                          {c.lead_name || c.lead_phone} ({c.direction})
-                        </span>
-                        <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
-                          {c.status} • {c.duration_sec}s
-                        </span>
-                      </div>
-                      <div className="mt-1 text-xs text-slate-500">
-                        SID: {c.twilio_call_sid || "N/A"} • {new Date(c.created_at).toLocaleString()}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 5: VISITS & GOOGLE MEET */}
-          {tab === "visits" && (
-            <div className="grid gap-6 md:grid-cols-2">
-              <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
-                <h2 className="font-bold text-slate-900">Upcoming Site Visits &amp; Google Meets</h2>
-                <div className="mt-4 space-y-3">
-                  {overview?.upcoming_visits?.length === 0 && (
-                    <p className="text-sm text-slate-400">No upcoming visits scheduled.</p>
-                  )}
-                  {overview?.upcoming_visits?.map((v: any) => (
-                    <div key={v.id} className="rounded-xl border border-slate-200 p-4">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-slate-900">{v.lead_name || v.lead_phone}</span>
-                        <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
-                          {v.visit_type === "google_meet" ? "Google Meet" : "In-Person"}
-                        </span>
-                      </div>
-                      <div className="mt-1 text-xs text-slate-500">
-                        {new Date(v.slot_start).toLocaleString()} • {v.lead_phone}
-                      </div>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <button
-                          onClick={() => updateVisitStatus(v.id, "completed")}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Completed
-                        </button>
-                        <button
-                          onClick={() => updateVisitStatus(v.id, "no_show")}
-                          className="inline-flex items-center gap-1 rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700"
-                        >
-                          <XCircle className="h-3.5 w-3.5" /> No-Show
-                        </button>
-                        <button
-                          onClick={() => submitFeedback(v.id, "ready_to_book")}
-                          className="rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700"
-                        >
-                          Ready to Book
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
-                <h2 className="font-bold text-slate-900">Pending Broker Callbacks</h2>
-                <div className="mt-4 space-y-3">
-                  {overview?.pending_callbacks?.length === 0 && (
-                    <p className="text-sm text-slate-400">No pending callbacks.</p>
-                  )}
-                  {overview?.pending_callbacks?.map((c: any) => (
-                    <div key={c.id} className="rounded-xl border border-amber-200 bg-amber-50/50 p-4">
-                      <div className="font-bold text-slate-900">{c.lead_name || c.lead_phone}</div>
-                      <div className="mt-1 text-xs text-slate-600">
-                        Reason: {c.reason} • Scheduled: {new Date(c.scheduled_for).toLocaleString()}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 6: AI BRAIN & AUTOMATIONS */}
-          {tab === "automations" && (
-            <div className="grid gap-6 lg:grid-cols-12">
-              <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200 lg:col-span-5">
-                <div className="flex items-center justify-between">
-                  <h2 className="flex items-center gap-2 font-bold text-slate-900">
-                    <Zap className="h-4 w-4 text-indigo-600" /> Autonomous Skills
+            {/* COLUMN 2: LIVE PIPELINE QUEUE & 11 BUILT-IN AI TOOLS */}
+            <section className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-[#0B141E] p-4 shadow-xl lg:col-span-4">
+              <div className="space-y-4">
+                <div>
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+                    Live Pipeline Queue &amp; 11 Built-In AI Tools
                   </h2>
+                </div>
+
+                {/* Live Site Visit / Pipeline Monitor */}
+                <div className="rounded-xl border border-cyan-500/20 bg-[#0F1B28] p-3.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <CalendarCheck className="h-4 w-4 text-cyan-400" />
+                      <div>
+                        <div className="text-[10px] font-bold uppercase text-cyan-300">
+                          ACTIVE STAGE: {activeLead?.stage || "NEW_LEAD"}
+                        </div>
+                        <div className="text-xs font-semibold text-white">
+                          {overview?.upcoming_visits?.[0]
+                            ? `Next Visit: ${overview.upcoming_visits[0].lead_name || overview.upcoming_visits[0].lead_phone}`
+                            : "No Pending Site Visit"}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[10px] text-slate-400">Intent</div>
+                      <div className="text-sm font-extrabold text-emerald-400">
+                        {activeLead?.score_label || "Warm"}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Interactive Pipeline Timeline */}
+                  <div className="mt-3 grid grid-cols-4 gap-1.5 text-center text-[10px]">
+                    {[
+                      { label: "Lead In", step: 0 },
+                      { label: "Qualified", step: 1 },
+                      { label: "Buyer Page", step: 2 },
+                      { label: "Visit Booked", step: 3 },
+                    ].map((s) => {
+                      const active = stageIdx >= s.step;
+                      return (
+                        <div
+                          key={s.label}
+                          className={`rounded-lg border px-1.5 py-1.5 font-semibold ${
+                            active
+                              ? "border-cyan-400/50 bg-cyan-500/15 text-cyan-200"
+                              : "border-slate-800 bg-slate-900/60 text-slate-500"
+                          }`}
+                        >
+                          {s.label}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Always-On Guardrail Gate */}
+                <div className="rounded-xl border border-rose-500/30 bg-rose-950/20 p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-rose-300">
+                      Always-On Guardrail Gate (DND &amp; Cap)
+                    </span>
+                    <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                      {activeLead?.dnd ? "DND BLOCKED" : "STATUS: SAFE"}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 flex items-center gap-2 text-xs text-slate-300">
+                    <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                    <span>
+                      Reschedules: {activeLead?.reschedule_count || 0}/2 • Phone Dedup Active • IST Hours Guard
+                    </span>
+                  </div>
+                </div>
+
+                {/* 11 Built-In AI Agent Tools */}
+                <div>
+                  <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    11 Built-In AI Agent Tools
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-[10px]">
+                    {[
+                      { title: "3-Way Budget Check", sub: "In / Stretch / Out", icon: Sparkles },
+                      { title: "Atomic Slot Lock", sub: "Double-Book Guard", icon: Lock },
+                      { title: "Google Meet + .ics", sub: "Virtual + In-Person", icon: Video },
+                      { title: "Reschedule Cap", sub: "Max 2 Attempts", icon: RefreshCw },
+                      { title: "Phone Deduplication", sub: "+91 Normalized", icon: Users },
+                      { title: "EMI & RERA Q&A", sub: "Gemini 3.5 Flash", icon: Building2 },
+                      { title: "Click Intent Score", sub: "Hot / Warm / Cold", icon: Activity },
+                      { title: "Global DND Guard", sub: "Instant Opt-Out", icon: AlertTriangle },
+                      { title: "Broker Handoff", sub: "Working-Hours Queue", icon: UserCheck },
+                      { title: "No-Show Recovery", sub: "1h Auto Rebook", icon: Clock },
+                      { title: "Soft Nurture Drip", sub: "Not-Ready Loop", icon: Layers },
+                    ].map((tool) => {
+                      const Icon = tool.icon;
+                      return (
+                        <div
+                          key={tool.title}
+                          className="rounded-xl border border-slate-800 bg-[#0E1824] p-2.5 transition hover:border-cyan-500/40"
+                        >
+                          <Icon className="h-3.5 w-3.5 text-cyan-400" />
+                          <div className="mt-1 font-bold text-slate-200">{tool.title}</div>
+                          <div className="text-[9px] text-slate-500">{tool.sub}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Broker Voice / Quick Command Bar */}
+              <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-3">
+                <div className="flex items-center justify-between text-[10px] font-bold uppercase text-emerald-300">
+                  <span>Broker Quick Command Bar</span>
                   <button
-                    onClick={runAutomationsNow}
-                    className="rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                    onClick={() => runQuickCommand("Run reminder sweep")}
+                    className="underline hover:text-white"
                   >
                     Run Sweep Now
                   </button>
                 </div>
-                <div className="mt-4 space-y-3">
-                  {[
-                    { key: "auto_call_new_leads", label: "Auto Voice Call on New Instagram Leads" },
-                    { key: "auto_qualify_whatsapp", label: "Autonomous WhatsApp Qualification (Gemini)" },
-                    { key: "auto_send_buyer_page", label: "Auto-Send Personalized Buyer Page Link" },
-                    { key: "visit_reminders_24h_2h", label: "24h & 2h Site Visit WhatsApp Reminders" },
-                    { key: "voice_fallback_on_no_reply", label: "AI Voice Fallback Call on No-Reply" },
-                    { key: "no_show_recovery", label: "1-Hour Post-Visit No-Show Recovery" },
-                    { key: "soft_nurture_drip", label: "Soft Nurture Drip (Not Ready Now)" },
-                  ].map((item) => (
-                    <div
-                      key={item.key}
-                      className="flex items-center justify-between rounded-xl border border-slate-200 px-4 py-3"
-                    >
-                      <span className="text-xs font-semibold text-slate-800">{item.label}</span>
-                      <button
-                        onClick={() => toggleAutomation(item.key)}
-                        className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
-                          automations[item.key]
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-slate-100 text-slate-500"
-                        }`}
-                      >
-                        {automations[item.key] ? "ACTIVE" : "PAUSED"}
-                      </button>
-                    </div>
-                  ))}
-                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    runQuickCommand();
+                  }}
+                  className="mt-2 flex gap-1.5"
+                >
+                  <input
+                    className="flex-1 rounded-lg border border-emerald-500/30 bg-[#071118] px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none"
+                    placeholder='e.g. "Budget 95L, 3 BHK Sector 150"'
+                    value={quickCmd}
+                    onChange={(e) => setQuickCmd(e.target.value)}
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950"
+                  >
+                    Execute
+                  </button>
+                </form>
               </div>
+            </section>
 
-              <div className="rounded-2xl bg-slate-950 p-6 text-white shadow-sm lg:col-span-7">
+            {/* COLUMN 3: 24/7 AUTONOMOUS BACKGROUND AUTOMATIONS & LIVE TELEMETRY */}
+            <section className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-[#0B141E] p-4 shadow-xl lg:col-span-4">
+              <div>
                 <div className="flex items-center justify-between">
-                  <h2 className="flex items-center gap-2 font-bold">
-                    <Bot className="h-4 w-4 text-emerald-400" /> AI Agent Live Brain Stream
-                  </h2>
-                  <span className="text-xs text-slate-400">Last {aiActions.length} autonomous actions</span>
+                  <div>
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
+                      24/7 Autonomous Background Automations
+                    </h2>
+                    <p className="text-[11px] text-slate-400">Rich live activity stream &amp; toggles</p>
+                  </div>
+                  <button
+                    onClick={runAutomationsNow}
+                    className="inline-flex items-center gap-1 rounded-lg bg-cyan-500/15 px-2.5 py-1.5 text-[11px] font-bold text-cyan-300 ring-1 ring-cyan-500/30 hover:bg-cyan-500/25"
+                  >
+                    <Zap className="h-3 w-3" /> Sweep
+                  </button>
                 </div>
-                <div className="mt-4 max-h-[420px] space-y-2.5 overflow-y-auto pr-1 font-mono text-xs">
+
+                {/* Live Activity Stream */}
+                <div className="mt-3 max-h-[360px] space-y-2.5 overflow-y-auto pr-1">
                   {aiActions.length === 0 && (
-                    <div className="rounded-xl bg-white/5 p-4 text-slate-400">
-                      No autonomous actions logged yet. Click &quot;Run Sweep Now&quot; or send a WhatsApp message!
+                    <div className="rounded-xl border border-slate-800 bg-[#0F1B28] p-4 text-xs text-slate-400">
+                      Click &quot;Sweep&quot; or simulate a buyer message to watch live autonomous actions.
                     </div>
                   )}
                   {aiActions.map((a, idx) => (
-                    <div key={idx} className="rounded-xl bg-white/5 p-3 ring-1 ring-white/10">
-                      <div className="flex items-center justify-between text-[11px] text-indigo-300">
-                        <span className="font-bold">{a.action}</span>
-                        <span className="text-slate-400">{new Date(a.timestamp).toLocaleTimeString()}</span>
+                    <div
+                      key={idx}
+                      className="rounded-xl border border-slate-800 bg-[#0F1B28] p-3 text-xs"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-cyan-300">{a.action}</span>
+                        <span className="text-[10px] text-slate-500">
+                          {new Date(a.timestamp).toLocaleTimeString()}
+                        </span>
                       </div>
-                      <div className="mt-1 text-slate-200">{a.detail}</div>
+                      <div className="mt-1 text-slate-300">{a.detail}</div>
                     </div>
                   ))}
                 </div>
-              </div>
-            </div>
-          )}
 
-          {/* TAB 7: INVENTORY */}
-          {tab === "inventory" && (
-            <div className="grid gap-6 lg:grid-cols-12">
-              <div className="space-y-6 lg:col-span-4">
-                <form onSubmit={createProject} className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
-                  <h2 className="flex items-center gap-2 font-bold text-slate-900">
-                    <Plus className="h-4 w-4 text-indigo-600" /> Add Project
-                  </h2>
-                  <div className="mt-3 space-y-2.5 text-sm">
-                    <input
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2"
-                      placeholder="Project Name"
-                      value={newProjName}
-                      onChange={(e) => setNewProjName(e.target.value)}
-                    />
-                    <input
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2"
-                      placeholder="Locality"
-                      value={newProjLoc}
-                      onChange={(e) => setNewProjLoc(e.target.value)}
-                    />
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        className="rounded-xl border border-slate-200 px-3 py-2"
-                        placeholder="Min (L)"
-                        value={newProjMin}
-                        onChange={(e) => setNewProjMin(e.target.value)}
-                      />
-                      <input
-                        className="rounded-xl border border-slate-200 px-3 py-2"
-                        placeholder="Max (L)"
-                        value={newProjMax}
-                        onChange={(e) => setNewProjMax(e.target.value)}
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      className="w-full rounded-xl bg-indigo-600 py-2.5 font-semibold text-white"
-                    >
-                      Save Project
+                {/* Autonomous Skill Toggles */}
+                <div className="mt-4 space-y-1.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Active Automation Rules
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {[
+                      { key: "auto_qualify_whatsapp", label: "WhatsApp Auto-Qualify" },
+                      { key: "visit_reminders_24h_2h", label: "24h & 2h Reminders" },
+                      { key: "voice_fallback_on_no_reply", label: "Voice Fallback" },
+                      { key: "no_show_recovery", label: "No-Show Recovery" },
+                    ].map((item) => (
+                      <button
+                        key={item.key}
+                        onClick={() => toggleAutomation(item.key)}
+                        className={`flex items-center justify-between rounded-lg border px-2.5 py-2 text-[10px] font-semibold transition ${
+                          automations[item.key]
+                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                            : "border-slate-800 bg-slate-900 text-slate-500"
+                        }`}
+                      >
+                        <span>{item.label}</span>
+                        <span>{automations[item.key] ? "ON" : "OFF"}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Bottom Telemetry Bars */}
+              <div className="mt-4 grid grid-cols-3 gap-2 border-t border-slate-800 pt-3 text-center text-[10px]">
+                <div className="rounded-xl bg-[#081019] p-2.5">
+                  <div className="font-bold text-cyan-400">Live API</div>
+                  <div className="text-slate-400">200 OK • SSL</div>
+                </div>
+                <div className="rounded-xl bg-[#081019] p-2.5">
+                  <div className="font-bold text-emerald-400">PostgreSQL</div>
+                  <div className="text-slate-400">pgvector + Locks</div>
+                </div>
+                <div className="rounded-xl bg-[#081019] p-2.5">
+                  <div className="font-bold text-indigo-400">Twilio / Meta</div>
+                  <div className="text-slate-400">
+                    <button onClick={triggerVoiceCall} className="underline hover:text-white">
+                      Test Call
                     </button>
                   </div>
-                </form>
+                </div>
+              </div>
+            </section>
+          </div>
+        )}
 
-                <form onSubmit={createUnit} className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
-                  <h2 className="flex items-center gap-2 font-bold text-slate-900">
-                    <Plus className="h-4 w-4 text-emerald-600" /> Add Unit / Floor Plan
-                  </h2>
-                  <div className="mt-3 space-y-2.5 text-sm">
+        {/* LEADS VIEW */}
+        {view === "leads" && (
+          <div className="rounded-2xl border border-slate-800 bg-[#0B141E] p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-lg font-bold text-white">All Leads ({filteredLeads.length})</h2>
+              <div className="relative">
+                <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+                <input
+                  className="rounded-xl border border-slate-700 bg-slate-900 py-2 pl-9 pr-3 text-xs text-white"
+                  placeholder="Search name or phone..."
+                  value={leadSearch}
+                  onChange={(e) => setLeadSearch(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-800 text-xs text-slate-400">
+                    <th className="py-2.5">Lead</th>
+                    <th className="py-2.5">Stage</th>
+                    <th className="py-2.5">Budget / BHK</th>
+                    <th className="py-2.5">Intent Score</th>
+                    <th className="py-2.5">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/70">
+                  {filteredLeads.map((l) => (
+                    <tr key={l.id} className="hover:bg-slate-900/50">
+                      <td className="py-3">
+                        <div className="font-bold text-white">{l.name || "Unknown"}</div>
+                        <div className="text-xs text-slate-400">{l.phone} • {l.source}</div>
+                      </td>
+                      <td className="py-3">
+                        <span className="rounded-lg bg-cyan-500/10 px-2.5 py-1 text-xs font-semibold text-cyan-300">
+                          {l.stage}
+                        </span>
+                      </td>
+                      <td className="py-3 text-xs text-slate-300">
+                        {l.budget_lakhs ? `₹${l.budget_lakhs}L` : "N/A"} •{" "}
+                        {l.preferred_bhk ? `${l.preferred_bhk} BHK` : "N/A"}
+                      </td>
+                      <td className="py-3 text-xs font-bold text-emerald-400">
+                        {l.score_label} ({l.score_points})
+                      </td>
+                      <td className="py-3">
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => {
+                              setSelectedId(l.id);
+                              setView("command");
+                            }}
+                            className="rounded-lg bg-cyan-500/15 px-2.5 py-1 text-xs font-semibold text-cyan-300"
+                          >
+                            Open in Agent
+                          </button>
+                          <a
+                            href={`/p/${l.buyer_token}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-200"
+                          >
+                            Buyer Page
+                          </a>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* VISITS VIEW */}
+        {view === "visits" && (
+          <div className="grid gap-6 md:grid-cols-2">
+            <div className="rounded-2xl border border-slate-800 bg-[#0B141E] p-6">
+              <h2 className="font-bold text-white">Upcoming Site Visits &amp; Google Meets</h2>
+              <div className="mt-4 space-y-3">
+                {overview?.upcoming_visits?.length === 0 && (
+                  <p className="text-sm text-slate-500">No upcoming visits scheduled.</p>
+                )}
+                {overview?.upcoming_visits?.map((v: any) => (
+                  <div key={v.id} className="rounded-xl border border-slate-800 bg-[#0F1B28] p-4">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-white">{v.lead_name || v.lead_phone}</span>
+                      <span className="rounded-full bg-cyan-500/15 px-2.5 py-0.5 text-xs font-semibold text-cyan-300">
+                        {v.visit_type === "google_meet" ? "Google Meet" : "In-Person"}
+                      </span>
+                    </div>
+                    <div className="mt-1 text-xs text-slate-400">
+                      {new Date(v.slot_start).toLocaleString()} • {v.lead_phone}
+                    </div>
+                    <div className="mt-3 flex gap-2">
+                      <button
+                        onClick={() => updateVisitStatus(v.id, "completed")}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Completed
+                      </button>
+                      <button
+                        onClick={() => updateVisitStatus(v.id, "no_show")}
+                        className="inline-flex items-center gap-1 rounded-lg bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-300"
+                      >
+                        <XCircle className="h-3.5 w-3.5" /> No-Show
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-slate-800 bg-[#0B141E] p-6">
+              <h2 className="font-bold text-white">Pending Broker Callbacks</h2>
+              <div className="mt-4 space-y-3">
+                {overview?.pending_callbacks?.length === 0 && (
+                  <p className="text-sm text-slate-500">No pending callbacks.</p>
+                )}
+                {overview?.pending_callbacks?.map((c: any) => (
+                  <div key={c.id} className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-4">
+                    <div className="font-bold text-white">{c.lead_name || c.lead_phone}</div>
+                    <div className="mt-1 text-xs text-slate-300">
+                      Reason: {c.reason} • {new Date(c.scheduled_for).toLocaleString()}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* INVENTORY VIEW */}
+        {view === "inventory" && (
+          <div className="grid gap-6 lg:grid-cols-12">
+            <div className="space-y-6 lg:col-span-4">
+              <form onSubmit={createProject} className="rounded-2xl border border-slate-800 bg-[#0B141E] p-5">
+                <h2 className="flex items-center gap-2 font-bold text-white">
+                  <Plus className="h-4 w-4 text-cyan-400" /> Add Project
+                </h2>
+                <div className="mt-3 space-y-2.5 text-sm">
+                  <input
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    placeholder="Project Name"
+                    value={newProjName}
+                    onChange={(e) => setNewProjName(e.target.value)}
+                  />
+                  <input
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    placeholder="Locality"
+                    value={newProjLoc}
+                    onChange={(e) => setNewProjLoc(e.target.value)}
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                      placeholder="Min (L)"
+                      value={newProjMin}
+                      onChange={(e) => setNewProjMin(e.target.value)}
+                    />
+                    <input
+                      className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                      placeholder="Max (L)"
+                      value={newProjMax}
+                      onChange={(e) => setNewProjMax(e.target.value)}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full rounded-xl bg-cyan-500 py-2.5 font-bold text-slate-950"
+                  >
+                    Save Project
+                  </button>
+                </div>
+              </form>
+
+              <form onSubmit={createUnit} className="rounded-2xl border border-slate-800 bg-[#0B141E] p-5">
+                <h2 className="flex items-center gap-2 font-bold text-white">
+                  <Plus className="h-4 w-4 text-emerald-400" /> Add Unit
+                </h2>
+                <div className="mt-3 space-y-2.5 text-sm">
+                  <select
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    value={unitProjectId}
+                    onChange={(e) => setUnitProjectId(e.target.value)}
+                  >
+                    {inventory.projects.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                  <input
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    placeholder="Unit Title"
+                    value={unitTitle}
+                    onChange={(e) => setUnitTitle(e.target.value)}
+                  />
+                  <div className="grid grid-cols-2 gap-2">
                     <select
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2"
-                      value={unitProjectId}
-                      onChange={(e) => setUnitProjectId(e.target.value)}
+                      className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                      value={unitType}
+                      onChange={(e) => setUnitType(e.target.value)}
                     >
-                      {inventory.projects.map((p) => (
-                        <option key={p.id} value={p.id}>{p.name}</option>
-                      ))}
+                      <option>Apartment</option>
+                      <option>Villa</option>
+                      <option>Penthouse</option>
+                      <option>Commercial</option>
                     </select>
                     <input
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2"
-                      placeholder="Unit Title"
-                      value={unitTitle}
-                      onChange={(e) => setUnitTitle(e.target.value)}
+                      className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                      placeholder="BHK"
+                      value={unitBhk}
+                      onChange={(e) => setUnitBhk(e.target.value)}
                     />
-                    <div className="grid grid-cols-2 gap-2">
-                      <select
-                        className="rounded-xl border border-slate-200 px-3 py-2"
-                        value={unitType}
-                        onChange={(e) => setUnitType(e.target.value)}
-                      >
-                        <option>Apartment</option>
-                        <option>Villa</option>
-                        <option>Penthouse</option>
-                        <option>Commercial</option>
-                      </select>
-                      <input
-                        className="rounded-xl border border-slate-200 px-3 py-2"
-                        placeholder="BHK"
-                        value={unitBhk}
-                        onChange={(e) => setUnitBhk(e.target.value)}
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        className="rounded-xl border border-slate-200 px-3 py-2"
-                        placeholder="Sq.ft"
-                        value={unitArea}
-                        onChange={(e) => setUnitArea(e.target.value)}
-                      />
-                      <input
-                        className="rounded-xl border border-slate-200 px-3 py-2"
-                        placeholder="Price (L)"
-                        value={unitPrice}
-                        onChange={(e) => setUnitPrice(e.target.value)}
-                      />
-                    </div>
-                    <input
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2"
-                      placeholder="Facing"
-                      value={unitFacing}
-                      onChange={(e) => setUnitFacing(e.target.value)}
-                    />
-                    <button
-                      type="submit"
-                      className="w-full rounded-xl bg-emerald-600 py-2.5 font-semibold text-white"
-                    >
-                      Add Unit
-                    </button>
                   </div>
-                </form>
-              </div>
-
-              <div className="space-y-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 lg:col-span-8">
-                <h2 className="font-bold text-slate-900">
-                  Projects ({inventory.projects.length}) &amp; Units ({inventory.units.length})
-                </h2>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {inventory.units.map((u) => (
-                    <div key={u.id} className="rounded-xl border border-slate-200 p-4">
-                      <div className="text-xs font-semibold text-indigo-600">
-                        {u.property_type} • {u.bhk} BHK • {u.facing}
-                      </div>
-                      <div className="mt-0.5 font-bold text-slate-900">{u.title}</div>
-                      <div className="mt-1 text-sm font-bold text-emerald-700">
-                        ₹{u.price_lakhs} Lakhs • {u.carpet_area_sqft} sq.ft
-                      </div>
-                    </div>
-                  ))}
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                      placeholder="Sq.ft"
+                      value={unitArea}
+                      onChange={(e) => setUnitArea(e.target.value)}
+                    />
+                    <input
+                      className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                      placeholder="Price (L)"
+                      value={unitPrice}
+                      onChange={(e) => setUnitPrice(e.target.value)}
+                    />
+                  </div>
+                  <input
+                    className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-white"
+                    placeholder="Facing"
+                    value={unitFacing}
+                    onChange={(e) => setUnitFacing(e.target.value)}
+                  />
+                  <button
+                    type="submit"
+                    className="w-full rounded-xl bg-emerald-500 py-2.5 font-bold text-slate-950"
+                  >
+                    Add Unit
+                  </button>
                 </div>
+              </form>
+            </div>
+
+            <div className="space-y-4 rounded-2xl border border-slate-800 bg-[#0B141E] p-5 lg:col-span-8">
+              <h2 className="font-bold text-white">
+                Projects ({inventory.projects.length}) &amp; Units ({inventory.units.length})
+              </h2>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {inventory.units.map((u) => (
+                  <div key={u.id} className="rounded-xl border border-slate-800 bg-[#0F1B28] p-4">
+                    <div className="text-xs font-semibold text-cyan-400">
+                      {u.property_type} • {u.bhk} BHK • {u.facing}
+                    </div>
+                    <div className="mt-0.5 font-bold text-white">{u.title}</div>
+                    <div className="mt-1 text-sm font-bold text-emerald-400">
+                      ₹{u.price_lakhs} Lakhs • {u.carpet_area_sqft} sq.ft
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
-          )}
-        </main>
-      </div>
+          </div>
+        )}
+      </main>
     </div>
   );
 }
